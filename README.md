@@ -16,7 +16,8 @@ published here only as a coding exercise.
 ## Building
 
 Three assets the app bundle needs are not built from source: the mihomo core,
-a GeoIP database, and the web dashboard.
+a GeoIP database, and the web dashboard. They are not checked in — a fresh
+clone does not build until this script has produced them.
 
 ```sh
 brew install go            # only needed to build the core from source
@@ -32,9 +33,13 @@ the pinned tag and commit.
 Every download is checked against a pin — `Waypoint/goWaypoint/mihomo.sha256`
 for the core (built from a pinned source tag by default), `assets.sha256` for
 the rest. The GeoIP database comes from a rolling upstream release that is
-replaced roughly daily, so its pin is expected to fail once upstream
-republishes: audit the new database, then run `./install_dependency.sh --update`
-to re-pin it.
+replaced roughly daily, so its hash is expected to drift: the script says so
+and continues (pass `--strict` to make it fail), and
+`./install_dependency.sh --update` re-pins it. The other pins are immutable and
+still fail on a mismatch.
+
+If the build instead complains that `mihomo`, `dashboard` or `Country.mmdb.gz`
+does not exist, this script has not been run in this clone.
 
 The two Swift packages carry their own tests:
 

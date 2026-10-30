@@ -518,7 +518,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "chmod +x \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/mihomo\"\n";
+			shellScript = "core=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/mihomo\"\nif [ ! -f \"$core\" ]; then\n  echo \"error: mihomo is not in the app bundle. It is not checked in; run ./install_dependency.sh from the repository root to fetch it (see Building in README.md).\"\n  exit 1\nfi\nchmod +x \"$core\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
