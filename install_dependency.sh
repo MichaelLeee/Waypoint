@@ -11,6 +11,15 @@
 #                                          binaries instead of building from
 #                                          source; needs no Go toolchain
 #     ./install_dependency.sh --update     re-pin the assets in assets.sha256
+#     ./install_dependency.sh --strict     abort if the GeoIP database no
+#                                          longer matches its pin
+#
+# The GeoIP database is the one asset upstream replaces in place, roughly daily,
+# under a release tag that is literally "latest". There is no immutable version
+# to pin, so a hash mismatch there cannot tell a legitimate republish from a
+# tampered one, and it aborts only with --strict: by default the bootstrap says
+# what changed and carries on. Every other pin is immutable, and a mismatch
+# there still fails.
 #
 # --update trusts whatever upstream is serving at that moment; review the new
 # bytes before committing the refreshed pins.
@@ -25,12 +34,14 @@ cd "$(dirname "$0")"
 
 update=0
 official=0
+strict=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --update) update=1 ;;
         --official) official=1 ;;
+        --strict) strict=1 ;;
         *)
-            echo "usage: $0 [--update] [--official]" >&2
+            echo "usage: $0 [--update] [--official] [--strict]" >&2
             exit 2
             ;;
     esac
@@ -54,17 +65,23 @@ country_mmdb="https://github.com/MetaCubeX/meta-rules-dat/releases/download/late
 curl -fsSL -o Country.mmdb "$country_mmdb"
 mmdb_actual=$(shasum -a 256 Country.mmdb | cut -d' ' -f1)
 if [ "$mmdb_actual" != "$mmdb_sha256" ]; then
-    if [ "$update" != 1 ]; then
+    if [ "$update" = 1 ]; then
+        mmdb_sha256=$mmdb_actual
+        echo "note: re-pinned Country.mmdb to $mmdb_sha256"
+    elif [ "$strict" = 1 ]; then
         echo "error: Country.mmdb does not match the pinned hash" >&2
         echo "  pinned: $mmdb_sha256" >&2
         echo "  actual: $mmdb_actual" >&2
-        echo "" >&2
-        echo "Upstream republished the rolling 'latest' release. Audit the new" >&2
-        echo "database, then re-pin it with: ./install_dependency.sh --update" >&2
+        echo "Re-pin it with: ./install_dependency.sh --update" >&2
         exit 1
+    else
+        echo "warning: Country.mmdb no longer matches the pinned hash" >&2
+        echo "  pinned: $mmdb_sha256" >&2
+        echo "  actual: $mmdb_actual" >&2
+        echo "Upstream republishes this file in place, so a new hash is expected" >&2
+        echo "once it is a day or two old. Continuing; re-pin with --update, or" >&2
+        echo "require the pin with --strict." >&2
     fi
-    mmdb_sha256=$mmdb_actual
-    echo "note: re-pinned Country.mmdb to $mmdb_sha256"
 fi
 
 echo "==> dashboard"
@@ -109,5 +126,17 @@ echo "==> install GeoIP database"
 rm -f ./Waypoint/Resources/Country.mmdb
 gzip -f Country.mmdb
 mv Country.mmdb.gz ./Waypoint/Resources/Country.mmdb.gz
+
+# The app target copies these three into the bundle, and a missing one fails the
+# build with an error that names the file but not this script.
+missing=0
+for asset in Waypoint/Resources/mihomo Waypoint/Resources/dashboard \
+             Waypoint/Resources/Country.mmdb.gz; do
+    if [ ! -s "$asset" ]; then
+        echo "error: $asset was not produced" >&2
+        missing=1
+    fi
+done
+[ "$missing" = 0 ] || exit 1
 
 echo "done"
