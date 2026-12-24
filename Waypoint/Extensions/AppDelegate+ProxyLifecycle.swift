@@ -176,15 +176,39 @@ extension AppDelegate {
         }
     }
 
-    func updateConfig(configName: String? = nil, showNotification: Bool = true, completeHandler: ((ErrorString?) -> Void)? = nil) {
-        startProxy()
+    /// Runs `mihomo -t` on what the core would actually load.
+    private func validateConfig(named name: String) async -> ErrorString? {
+        let path: String = await withCheckedContinuation { continuation in
+            ConfigManager.getEffectiveConfigPath(configName: name) {
+                continuation.resume(returning: $0)
+            }
+        }
+        let homeDir = kConfigFolderPath
+        return await Task.detached { () -> String? in
+            do {
+                let text = try String(contentsOfFile: path, encoding: .utf8)
+                return CoreProcessManager.testConfig(configString: text, homeDir: homeDir)
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+    }
 
+    func updateConfig(configName: String? = nil, showNotification: Bool = true, completeHandler: ((ErrorString?) -> Void)? = nil) {
         let config = configName ?? ConfigManager.selectConfigName
 
         ProxyNameMeasurer.cleanCache()
 
         Task { [weak self] in
             guard let self else { return }
+            // Reject a bad file before it can touch the running core.
+            if let invalid = await self.validateConfig(named: config) {
+                Logger.log(invalid, level: .error)
+                UpdateConfigAction.showError(text: invalid, configName: config)
+                completeHandler?(invalid)
+                return
+            }
+            self.startProxy()
             // startProxy() launches the core asynchronously (readiness alone
             // can take up to 10s), so wait for it here instead of failing on
             // a synchronous isRunning check that would always be false. The
@@ -230,7 +254,8 @@ extension AppDelegate {
                 if showNotification {
                     WaypointNotifier
                         .post(title: NSLocalizedString("Reload Config Succeed", comment: ""),
-                              info: NSLocalizedString("Success", comment: ""))
+                              info: config,
+                              notiOnly: false)
                 }
 
                 if let newConfigName = configName {

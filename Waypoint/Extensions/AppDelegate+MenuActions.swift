@@ -56,8 +56,23 @@ extension AppDelegate {
             while self.coreStartInFlight {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            // The tun block is injected at config-derivation time, so the core
-            // must fully restart; a hot reload is not enough.
+            // A root core can switch TUN in place, so its ports stay open.
+            if ConfigManager.shared.isRunning, CoreProcessManager.runsAsRoot {
+                if await ApiClient.shared.setTun(enabled: enable) {
+                    if Settings.killSwitchEnabled,
+                       let killSwitchError = await KillSwitchManager.shared.applyNow() {
+                        Logger.log("kill switch failed: \(killSwitchError)", level: .error)
+                    }
+                } else {
+                    Settings.tunEnabled = !enable
+                    self.enhanceTunModeMenuItem.state = enable ? .off : .on
+                    WaypointNotifier
+                        .post(title: NSLocalizedString("Enhanced Mode Failed", comment: ""),
+                              info: "The core could not switch TUN. Check the log.",
+                              notiOnly: false)
+                }
+                return
+            }
             core.stop()
             ConfigManager.shared.isRunning = false
             self.startProxy()

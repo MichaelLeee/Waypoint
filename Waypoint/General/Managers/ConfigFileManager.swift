@@ -33,8 +33,8 @@ final class ConfigFileManager {
                     }
                     for event in events {
                         if event.flags.contains(.ItemModified) || event.flags.contains(.ItemRenamed) {
-                            WaypointNotifier
-                                .postConfigFileChangeDetectionNotice()
+                            // Reload right away so the result is always reported.
+                            AppDelegate.shared.updateConfig()
                             NotificationCenter.default
                                 .post(Notification(name: .configFileChange))
                             break
