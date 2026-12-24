@@ -402,8 +402,19 @@ static NSString *WPContainingAppPath(void) {
         NSTask *task = [[NSTask alloc] init];
         task.executableURL = [NSURL fileURLWithPath:binaryPath];
         task.arguments = args;
-        task.standardOutput = [NSFileHandle fileHandleForWritingAtPath:@"/dev/null"];
-        task.standardError = [NSFileHandle fileHandleForWritingAtPath:@"/dev/null"];
+        // Root-owned folder, so a user process can't redirect this write.
+        NSString *logDir = @"/Library/Logs/Waypoint";
+        NSString *logPath = [logDir stringByAppendingPathComponent:@"core.log"];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        [fm createDirectoryAtPath:logDir
+      withIntermediateDirectories:YES
+                       attributes:@{NSFilePosixPermissions: @0755}
+                            error:nil];
+        [fm createFileAtPath:logPath contents:nil attributes:@{NSFilePosixPermissions: @0644}];
+        NSFileHandle *log = [NSFileHandle fileHandleForWritingAtPath:logPath]
+            ?: [NSFileHandle fileHandleWithNullDevice];
+        task.standardOutput = log;
+        task.standardError = log;
 
         NSError *launchError = nil;
         if (![task launchAndReturnError:&launchError]) {

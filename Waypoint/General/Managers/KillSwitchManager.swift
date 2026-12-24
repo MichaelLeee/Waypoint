@@ -74,6 +74,6 @@ extension KillSwitchManager {
     static func buildRules() -> String {
         KillSwitchRules.compose(uid: getuid(),
                                 allowsLan: ConfigManager.allowConnectFromLan,
-                                coreRunsAsRoot: Settings.tunEnabled)
+                                coreRunsAsRoot: CoreProcessManager.runsAsRoot)
     }
 }

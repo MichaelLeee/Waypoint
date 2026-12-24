@@ -100,6 +100,22 @@ extension ApiClient {
         }
     }
 
+    /// Switches TUN on a running core. The PATCH succeeds even when the device
+    /// can't be created, so read the state back.
+    func setTun(enabled: Bool) async -> Bool {
+        do {
+            _ = try await send("/configs", method: "PATCH", body: try json(["tun": ["enable": enabled]]))
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            let data = try await send("/configs")
+            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let tun = object?["tun"] as? [String: Any]
+            return tun?["enable"] as? Bool == enabled
+        } catch {
+            Logger.log("failed to switch TUN: \(error.localizedDescription)", level: .error)
+            return false
+        }
+    }
+
     func updateProxyPort(_ port: Int) async -> Bool {
         do {
             _ = try await send("/configs", method: "PATCH", body: try json(["mixed-port": port]))

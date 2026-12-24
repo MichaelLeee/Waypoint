@@ -33,7 +33,18 @@ final class CoreProcessManager {
     // Processes awaiting exit after stop(); a relaunch must not start until
     // they release their ports.
     private var terminatingProcesses = [Process]()
-    private var spawnedViaHelper = false
+    private var spawnedViaHelper = false {
+        didSet { Self.runsAsRoot = spawnedViaHelper }
+    }
+
+    /// Whether the current core was launched by the privileged helper.
+    private(set) static var runsAsRoot = false
+
+    /// With the helper installed the core always runs through it, so TUN can
+    /// be switched without restarting the core.
+    static var prefersHelper: Bool {
+        Settings.tunEnabled || PrivilegedHelperManager.shared.lastHelperStatus == .installed
+    }
     private let maxReadinessAttempts = 50 // 50 * 0.2s = up to 10s
     // Helper-spawned cores have no Process handle in this app, so exit is
     // detected by polling the core's API.
@@ -97,13 +108,22 @@ final class CoreProcessManager {
         // run at all, which is worse than the confusion it prevents.
         await warnIfAPIPortIsTaken(externalController: externalController, secret: secret)
 
-        if Settings.tunEnabled {
-            try await startViaHelper(configPath: configPath,
-                                     homeDir: homeDir,
-                                     externalController: externalController,
-                                     secret: secret,
-                                     externalUI: externalUI)
-        } else {
+        var launched = false
+        if Self.prefersHelper {
+            do {
+                try await startViaHelper(configPath: configPath,
+                                         homeDir: homeDir,
+                                         externalController: externalController,
+                                         secret: secret,
+                                         externalUI: externalUI)
+                launched = true
+            } catch {
+                // Without TUN a user-level core still works.
+                if Settings.tunEnabled { throw error }
+                Logger.log("helper launch failed: \(error.localizedDescription)", level: .warning)
+            }
+        }
+        if !launched {
             try await startLocally(configPath: configPath,
                                    homeDir: homeDir,
                                    externalController: externalController,
@@ -460,21 +480,28 @@ final class CoreProcessManager {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binaryPath)
         proc.arguments = ["-t", "-f", tmpPath, "-d", homeDir]
-        let errPipe = Pipe()
-        proc.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
-        proc.standardError = errPipe
+        // mihomo logs parse errors to stdout, so capture both streams.
+        let output = Pipe()
+        proc.standardOutput = output
+        proc.standardError = output
         do {
             try proc.run()
         } catch {
             return error.localizedDescription
         }
+        // Drain before waiting: a full pipe would block the child forever.
+        let data = output.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
 
         if proc.terminationStatus == 0 {
             return nil
         }
-        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "unknown error"
+        let lines = String(decoding: data, as: UTF8.self)
+            .split(whereSeparator: \.isNewline)
+            .map(String.init)
+        let errors = lines.filter { $0.contains("level=error") || $0.contains("level=fatal") }
+        let shown = (errors.isEmpty ? lines : errors).suffix(5)
+        return shown.isEmpty ? "unknown error" : shown.joined(separator: "\n")
     }
 
     // MARK: - Binary location
