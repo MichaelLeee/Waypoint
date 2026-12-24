@@ -86,16 +86,9 @@ final class CoreProcessManager {
         }
         terminatingProcesses.removeAll()
 
-        // Warn, never block. mihomo treats "address already in use" on its
-        // external controller as non-fatal and keeps running, so if something
-        // else already holds that port the readiness probe below is answered by
-        // it: the app reports the core as running while its own core bound
-        // nothing, and every later reading — ports, proxies, config — silently
-        // describes the other process. A leftover core from an earlier run is
-        // the usual cause and the log says so, but refusing to start here would
-        // turn a proxy that still works on its own ports into one that does not
-        // run at all, which is worse than the confusion it prevents.
-        await warnIfAPIPortIsTaken(externalController: externalController, secret: secret)
+        // mihomo keeps running without its API if this port is taken, and
+        // never retries, so don't launch until the port can be bound.
+        try await waitForFreePort(externalController: externalController)
 
         if Settings.tunEnabled {
             try await startViaHelper(configPath: configPath,
@@ -234,37 +227,32 @@ final class CoreProcessManager {
         }
     }
 
-    /// Reports — without changing behaviour — that the controller address is
-    /// already in use. Waits first, because a core this app just asked to stop
-    /// can still answer for a few seconds: in TUN mode the stop goes through the
-    /// helper, which SIGTERMs the core and waits up to 3s before SIGKILLing it,
-    /// and warning about our own dying core would be wrong. Five seconds covers
-    /// that window with margin.
-    private func warnIfAPIPortIsTaken(externalController: String, secret: String) async {
-        for attempt in 0 ..< 25 {
-            if !(await apiPortIsAnswering(externalController: externalController, secret: secret)) {
-                return
-            }
-            if attempt < 24 {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-            }
+    private func waitForFreePort(externalController: String) async throws {
+        guard let port = externalController.split(separator: ":").last.flatMap({ UInt16($0) }) else { return }
+        for _ in 0 ..< 50 {
+            if Self.canBind(port: port) { return }
+            try await Task.sleep(nanoseconds: 200_000_000)
         }
-        Logger.log("something is already listening on \(externalController): this core will not be able to use the controller port, and a leftover core from an earlier run is the usual cause — `sudo pkill -f mihomo` in Terminal clears it",
-                   level: .error)
+        throw CoreProcessError.notReady("port \(port) is still in use by another process")
     }
 
-    /// True when anything at all answers HTTP on the controller address. A wrong
-    /// or absent secret still answers (401), which is why this checks that a
-    /// response arrived rather than that it was a success.
-    private func apiPortIsAnswering(externalController: String, secret: String) async -> Bool {
-        guard let url = URL(string: "http://\(externalController)/version") else { return false }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 1
-        if !secret.isEmpty {
-            request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+    private static func canBind(port: UInt16) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return true }
+        defer { Darwin.close(fd) }
+        // Same option mihomo (Go) sets, so TIME_WAIT doesn't count as busy.
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
         }
-        guard let (_, response) = try? await session.data(for: request) else { return false }
-        return response is HTTPURLResponse
     }
 
     /// Spawns mihomo as the current user. Used for system-proxy mode (no TUN).
