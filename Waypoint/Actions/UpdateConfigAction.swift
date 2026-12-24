@@ -7,8 +7,14 @@ import AppKit
 import Foundation
 
 enum UpdateConfigAction {
+    @MainActor private static var isShowingError = false
+
     static func showError(text: String, configName: String) {
         Task { @MainActor in
+            // An autosaving editor must not stack up alerts.
+            guard !isShowingError else { return }
+            isShowingError = true
+            defer { isShowingError = false }
             let alert = NSAlert()
             alert.alertStyle = .critical
             alert.messageText = NSLocalizedString("Reload Config Fail", comment: "")

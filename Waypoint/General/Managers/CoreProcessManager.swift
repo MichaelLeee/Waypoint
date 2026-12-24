@@ -460,21 +460,28 @@ final class CoreProcessManager {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binaryPath)
         proc.arguments = ["-t", "-f", tmpPath, "-d", homeDir]
-        let errPipe = Pipe()
-        proc.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
-        proc.standardError = errPipe
+        // mihomo logs parse errors to stdout, so capture both streams.
+        let output = Pipe()
+        proc.standardOutput = output
+        proc.standardError = output
         do {
             try proc.run()
         } catch {
             return error.localizedDescription
         }
+        // Drain before waiting: a full pipe would block the child forever.
+        let data = output.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
 
         if proc.terminationStatus == 0 {
             return nil
         }
-        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "unknown error"
+        let lines = String(decoding: data, as: UTF8.self)
+            .split(whereSeparator: \.isNewline)
+            .map(String.init)
+        let errors = lines.filter { $0.contains("level=error") || $0.contains("level=fatal") }
+        let shown = (errors.isEmpty ? lines : errors).suffix(5)
+        return shown.isEmpty ? "unknown error" : shown.joined(separator: "\n")
     }
 
     // MARK: - Binary location

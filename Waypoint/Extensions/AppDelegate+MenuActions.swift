@@ -71,8 +71,11 @@ extension AppDelegate {
             guard !ConfigManager.shared.isRunning else { return }
             // Start failed (e.g. helper unavailable); revert the toggle and
             // bring back the previously working proxy without TUN.
-            Settings.tunEnabled = !enable
-            self.enhanceTunModeMenuItem.state = enable ? .off : .on
+            // Turning it off must stick even if the restart failed.
+            // startProxy has already reported why.
+            guard enable else { return }
+            Settings.tunEnabled = false
+            self.enhanceTunModeMenuItem.state = .off
             WaypointNotifier
                 .post(title: NSLocalizedString("Enhanced Mode Failed", comment: ""),
                       info: NSLocalizedString("Failed to apply Enhanced Mode. Please install the helper tool first.", comment: ""))
