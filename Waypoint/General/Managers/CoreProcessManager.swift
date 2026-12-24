@@ -38,12 +38,15 @@ final class CoreProcessManager {
     }
 
     /// Whether the current core was launched by the privileged helper.
-    private(set) static var runsAsRoot = false
+    nonisolated(unsafe) private(set) static var runsAsRoot = false
+
+    /// Set by the helper check; read while deriving configs off the main actor.
+    nonisolated(unsafe) static var helperInstalled = false
 
     /// With the helper installed the core always runs through it, so TUN can
     /// be switched without restarting the core.
-    static var prefersHelper: Bool {
-        Settings.tunEnabled || PrivilegedHelperManager.shared.lastHelperStatus == .installed
+    nonisolated static var prefersHelper: Bool {
+        Settings.tunEnabled || helperInstalled
     }
     private let maxReadinessAttempts = 50 // 50 * 0.2s = up to 10s
     // Helper-spawned cores have no Process handle in this app, so exit is
