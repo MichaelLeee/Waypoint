@@ -44,6 +44,7 @@ class PrivilegedHelperManager: @unchecked Sendable {
 
     @MainActor private func handleCheckResult(_ status: HelperStatus) {
         lastHelperStatus = status
+        CoreProcessManager.helperInstalled = status == .installed
         switch status {
         case .noFound:
             if #available(macOS 13, *) {
