@@ -47,14 +47,9 @@ extension AppDelegate {
         // instead of the sender.
         let enable = !Settings.tunEnabled
         record(enabled: enable)
-        Task { [weak self, enable] in
+        proxyOperations.add { [weak self] in
             guard let self else { return }
             defer { self.isTunToggleInFlight = false }
-            // Wait out any still-settling start attempt so a restart actually
-            // picks up the new tun setting.
-            while self.coreStartInFlight {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-            }
             await EnhancedModeSwitcher.apply(enable: enable, in: self)
         }
     }
@@ -300,14 +295,7 @@ extension AppDelegate: EnhancedModeEnvironment {
     func restartCore() async -> Bool {
         core.stop()
         ConfigManager.shared.isRunning = false
-        startProxy()
-        // Readiness is probed for up to 10s before isRunning settles.
-        for _ in 0 ..< 60 {
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            if ConfigManager.shared.isRunning { return true }
-            if lastCoreStartError != nil { break }
-        }
-        return ConfigManager.shared.isRunning
+        return await performStart()
     }
 
     func reapplyKillSwitch() async {
