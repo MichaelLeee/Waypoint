@@ -6,6 +6,8 @@
 	<string>org.waypnt.waypoint</string>
 	<key>Label</key>
 	<string>org.waypnt.waypoint.ProxyConfigHelper</string>
+	<key>RunAtLoad</key>
+	<true/>
 	<key>MachServices</key>
 	<dict>
 		<key>org.waypnt.waypoint.ProxyConfigHelper</key>
