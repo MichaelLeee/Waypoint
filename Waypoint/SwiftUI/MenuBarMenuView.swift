@@ -305,6 +305,9 @@ struct MenuBarMenuView: View {
                 Button(NSLocalizedString("Settings", comment: "")) {
                     AppDelegate.shared.actionMoreSetting(NSApplication.shared)
                 }
+                Button("Copy Diagnostics") {
+                    AppDelegate.shared.copyDiagnostics()
+                }
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.accentColor)

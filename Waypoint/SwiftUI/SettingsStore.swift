@@ -90,9 +90,8 @@ final class SettingsStore {
             AppDelegate.shared.actionEnhanceTunMode(item)
             // The switch can be refused or reverted: show what really happened.
             Task { [weak self] in
-                while AppDelegate.shared.isTunToggleInFlight {
-                    try? await Task.sleep(nanoseconds: 200_000_000)
-                }
+                // An empty operation finishes once the switch queued above has.
+                await AppDelegate.shared.proxyOperations.add {}.value
                 self?.tunEnabled = Settings.tunEnabled
             }
         }
