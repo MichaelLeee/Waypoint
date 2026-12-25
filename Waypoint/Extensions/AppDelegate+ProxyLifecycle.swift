@@ -196,8 +196,11 @@ extension AppDelegate {
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         let addresses = await Task.detached { DNSOverrideCheck.resolveIPv4("www.gstatic.com") }.value
         guard Settings.tunEnabled, DNSOverrideCheck.isOverridden(addresses) else { return }
-        WaypointNotifier.postConfigErrorNotice(
-            msg: "Another DNS service is answering instead of Waypoint. Check for a DNS profile, a network filter or a VPN.")
+        WaypointNotifier.post(
+            title: "Enhanced Mode: DNS is handled elsewhere",
+            info: "A DNS profile, network filter or VPN is answering instead of Waypoint, "
+                + "so some domain rules may not apply.",
+            notiOnly: false)
     }
 
     func resetStreamApi() {
