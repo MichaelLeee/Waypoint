@@ -45,6 +45,8 @@ typedef void(^dictReplyBlock)(NSDictionary *);
 
 - (void)stopCore:(stringReplyBlock)reply;
 
+- (void)setTunDNS:(BOOL)enabled reply:(stringReplyBlock)reply;
+
 // Kill Switch (pf). `reply(nil)` on success, otherwise an error string. The
 // helper owns the anchor file, the pf.conf anchor block, and pf's enabled
 // state; it removes all of it automatically when the app disconnects, when the

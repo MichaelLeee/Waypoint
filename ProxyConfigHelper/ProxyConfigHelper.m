@@ -30,6 +30,8 @@ ProxyConfigRemoteProcessProtocol
 
 @end
 
+static NSString * const kWPDNSBackup = @"/Library/Application Support/Waypoint/dns-backup.plist";
+
 @implementation ProxyConfigHelper
 - (instancetype)init {
     
@@ -43,6 +45,8 @@ ProxyConfigRemoteProcessProtocol
 }
 
 - (void)run {
+    // A backup left on disk means the last session never restored DNS.
+    [self restoreDNS];
     [self.listener resume];
     self.checkTimer =
     [NSTimer timerWithTimeInterval:5.f target:self selector:@selector(connectionCheckOnLaunch) userInfo:nil repeats:NO];
@@ -421,6 +425,15 @@ static NSString *WPContainingAppPath(void) {
             reply(launchError.localizedDescription ?: @"Failed to launch mihomo");
             return;
         }
+        __weak typeof(self) weakSelf = self;
+        task.terminationHandler = ^(NSTask *ended) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                // Only an unexpected exit of the current core.
+                if (weakSelf.coreTask == ended) {
+                    [weakSelf restoreDNS];
+                }
+            });
+        };
         self.coreTask = task;
         reply(nil);
     });
@@ -433,7 +446,110 @@ static NSString *WPContainingAppPath(void) {
     });
 }
 
+// MARK: - DNS while TUN is on
+
+- (NSString *)runTool:(NSString *)path args:(NSArray<NSString *> *)args {
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:path];
+    task.arguments = args;
+    NSPipe *pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    task.standardError = pipe;
+    if (![task launchAndReturnError:nil]) {
+        return nil;
+    }
+    NSData *data = [pipe.fileHandleForReading readDataToEndOfFile];
+    [task waitUntilExit];
+    if (task.terminationStatus != 0) {
+        return nil;
+    }
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
+- (BOOL)setDNS:(NSArray<NSString *> *)servers service:(NSString *)service {
+    NSArray *args = [@[@"-setdnsservers", service] arrayByAddingObjectsFromArray:servers.count ? servers : @[@"Empty"]];
+    return [self runTool:@"/usr/sbin/networksetup" args:args] != nil;
+}
+
+- (void)flushDNSCache {
+    [self runTool:@"/usr/bin/dscacheutil" args:@[@"-flushcache"]];
+    [self runTool:@"/usr/bin/killall" args:@[@"-HUP", @"mDNSResponder"]];
+}
+
+- (NSString *)overrideDNS {
+    NSString *list = [self runTool:@"/usr/sbin/networksetup" args:@[@"-listallnetworkservices"]];
+    if (!list) {
+        return @"Could not list network services";
+    }
+    NSMutableDictionary *backup = [NSMutableDictionary dictionaryWithContentsOfFile:kWPDNSBackup] ?: [NSMutableDictionary dictionary];
+    NSArray *lines = [list componentsSeparatedByString:@"\n"];
+    NSMutableArray<NSString *> *services = [NSMutableArray array];
+    for (NSUInteger i = 1; i < lines.count; i++) {
+        NSString *service = lines[i];
+        if (service.length == 0 || [service hasPrefix:@"*"]) {
+            continue;
+        }
+        [services addObject:service];
+        // Keep the first saved value: a later read would return our own.
+        if (backup[service]) {
+            continue;
+        }
+        NSString *output = [self runTool:@"/usr/sbin/networksetup" args:@[@"-getdnsservers", service]];
+        NSMutableArray *servers = [NSMutableArray array];
+        for (NSString *line in [output componentsSeparatedByString:@"\n"]) {
+            // The "no servers set" sentence contains spaces; addresses don't.
+            if (line.length && ![line containsString:@" "] && ![line isEqualToString:@"127.0.0.1"]) {
+                [servers addObject:line];
+            }
+        }
+        backup[service] = servers;
+    }
+    // Save before changing anything, so a crash can always be undone.
+    [[NSFileManager defaultManager] createDirectoryAtPath:kWPDNSBackup.stringByDeletingLastPathComponent
+                              withIntermediateDirectories:YES attributes:nil error:nil];
+    if (![backup writeToFile:kWPDNSBackup atomically:YES]) {
+        return @"Could not save the current DNS settings";
+    }
+    for (NSString *service in services) {
+        [self setDNS:@[@"127.0.0.1"] service:service];
+    }
+    [self flushDNSCache];
+    return nil;
+}
+
+- (void)restoreDNS {
+    NSDictionary *backup = [NSDictionary dictionaryWithContentsOfFile:kWPDNSBackup];
+    if (!backup) {
+        return;
+    }
+    NSMutableDictionary *failed = [NSMutableDictionary dictionary];
+    for (NSString *service in backup) {
+        if (![self setDNS:backup[service] service:service]) {
+            failed[service] = backup[service];
+        }
+    }
+    if (failed.count) {
+        [failed writeToFile:kWPDNSBackup atomically:YES];
+    } else {
+        [[NSFileManager defaultManager] removeItemAtPath:kWPDNSBackup error:nil];
+    }
+    [self flushDNSCache];
+}
+
+- (void)setTunDNS:(BOOL)enabled reply:(stringReplyBlock)reply {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (enabled && self.coreTask.isRunning) {
+            reply([self overrideDNS]);
+        } else {
+            [self restoreDNS];
+            reply(nil);
+        }
+    });
+}
+
 - (void)stopCoreTask {
+    // DNS must not keep pointing at a core that is going away.
+    [self restoreDNS];
     NSTask *task = self.coreTask;
     self.coreTask = nil;
     if (!task.isRunning) {

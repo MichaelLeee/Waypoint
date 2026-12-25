@@ -54,6 +54,27 @@ extension TunConfig {
         return lines.joined(separator: "\n")
     }
 
+    /// Recovers domain names for connections that arrive with only an IP, so
+    /// domain rules still match. A user's own `sniffer:` block is kept.
+    private static func addingSniffer(to config: String) -> String {
+        let lines = config.components(separatedBy: "\n")
+        guard !lines.contains(where: { $0.hasPrefix("sniffer:") }) else { return config }
+        return config + """
+
+        sniffer:
+          enable: true
+          override-destination: false
+          sniff:
+            HTTP:
+              ports: [80, 8080-8880]
+            TLS:
+              ports: [443, 8443]
+            QUIC:
+              ports: [443, 8443]
+
+        """
+    }
+
     static func effectivePath(from sourcePath: String, configName: String) -> String {
         // Gate on the engine's actual bound port, not the persisted one: the
         // persisted port can be a stale last-success value after a bind
@@ -82,6 +103,7 @@ extension TunConfig {
         if CoreProcessManager.prefersHelper {
             // The toggle wins over the file's own `tun.enable`.
             injected = settingTun(enabled: Settings.tunEnabled, in: injected)
+            injected = addingSniffer(to: injected)
         }
         if Settings.fakeIPEnabled {
             injected = DnsConfig.apply(DnsConfig(), to: injected)

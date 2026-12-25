@@ -120,6 +120,7 @@ extension AppDelegate {
                 // for the rest of the session.
                 self.syncConfig()
                 self.resetStreamApi()
+                await self.syncTunDNS(enabled: Settings.tunEnabled)
                 if Settings.killSwitchEnabled {
                     if let killSwitchError = await KillSwitchManager.shared.applyNow() {
                         Logger.log("kill switch failed: \(killSwitchError)", level: .error)
@@ -157,6 +158,24 @@ extension AppDelegate {
             let config = await ApiClient.shared.requestConfig()
             guard !Task.isCancelled else { return }
             ConfigManager.shared.currentConfig = config
+        }
+    }
+
+    /// macOS can't route DNS for a local-network server into TUN, so point the
+    /// system at the core's own DNS while Enhanced Mode is on.
+    func syncTunDNS(enabled: Bool) async {
+        guard CoreProcessManager.runsAsRoot,
+              let helper = PrivilegedHelperManager.shared.helper() else { return }
+        // Never point DNS at a port nothing answers on.
+        let listening = CoreProcessManager.isListening(port: 53)
+        if enabled, !listening {
+            WaypointNotifier.postConfigErrorNotice(
+                msg: "Enhanced Mode needs `dns.listen: 0.0.0.0:53` in your config. System DNS was not changed.")
+        }
+        helper.setTunDNS(enabled && listening) { error in
+            if let error {
+                Logger.log("failed to set DNS: \(error)", level: .error)
+            }
         }
     }
 

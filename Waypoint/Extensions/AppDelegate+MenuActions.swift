@@ -58,7 +58,10 @@ extension AppDelegate {
             }
             // A root core can switch TUN in place, so its ports stay open.
             if ConfigManager.shared.isRunning, CoreProcessManager.runsAsRoot {
+                // Restore DNS before TUN goes away; set it after TUN is up.
+                if !enable { await self.syncTunDNS(enabled: false) }
                 if await ApiClient.shared.setTun(enabled: enable) {
+                    if enable { await self.syncTunDNS(enabled: true) }
                     if Settings.killSwitchEnabled,
                        let killSwitchError = await KillSwitchManager.shared.applyNow() {
                         Logger.log("kill switch failed: \(killSwitchError)", level: .error)
