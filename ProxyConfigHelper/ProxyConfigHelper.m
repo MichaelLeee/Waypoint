@@ -12,6 +12,7 @@
 #import <objc/runtime.h> /* Ivar */
 #import "ProxyConfigRemoteProcessProtocol.h"
 #import "ProxySettingTool.h"
+#import "WPDNSOverride.h"
 #import <signal.h>
 
 @interface ProxyConfigHelper()
@@ -476,55 +477,12 @@ static NSString *WPContainingAppPath(void) {
     return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
-- (BOOL)setDNS:(NSArray<NSString *> *)servers service:(NSString *)service {
-    NSArray *args = [@[@"-setdnsservers", service] arrayByAddingObjectsFromArray:servers.count ? servers : @[@"Empty"]];
-    return [self runTool:@"/usr/sbin/networksetup" args:args] != nil;
-}
-
-- (void)flushDNSCache {
-    [self runTool:@"/usr/bin/dscacheutil" args:@[@"-flushcache"]];
-    [self runTool:@"/usr/bin/killall" args:@[@"-HUP", @"mDNSResponder"]];
-}
-
-- (NSString *)overrideDNS {
-    NSString *list = [self runTool:@"/usr/sbin/networksetup" args:@[@"-listallnetworkservices"]];
-    if (!list) {
-        return @"Could not list network services";
-    }
-    NSMutableDictionary *backup = [NSMutableDictionary dictionaryWithContentsOfFile:kWPDNSBackup] ?: [NSMutableDictionary dictionary];
-    NSArray *lines = [list componentsSeparatedByString:@"\n"];
-    NSMutableArray<NSString *> *services = [NSMutableArray array];
-    for (NSUInteger i = 1; i < lines.count; i++) {
-        NSString *service = lines[i];
-        if (service.length == 0 || [service hasPrefix:@"*"]) {
-            continue;
-        }
-        [services addObject:service];
-        // Keep the first saved value: a later read would return our own.
-        if (backup[service]) {
-            continue;
-        }
-        NSString *output = [self runTool:@"/usr/sbin/networksetup" args:@[@"-getdnsservers", service]];
-        NSMutableArray *servers = [NSMutableArray array];
-        for (NSString *line in [output componentsSeparatedByString:@"\n"]) {
-            // The "no servers set" sentence contains spaces; addresses don't.
-            if (line.length && ![line containsString:@" "] && ![line isEqualToString:@"127.0.0.1"]) {
-                [servers addObject:line];
-            }
-        }
-        backup[service] = servers;
-    }
-    // Save before changing anything, so a crash can always be undone.
-    [[NSFileManager defaultManager] createDirectoryAtPath:kWPDNSBackup.stringByDeletingLastPathComponent
-                              withIntermediateDirectories:YES attributes:nil error:nil];
-    if (![backup writeToFile:kWPDNSBackup atomically:YES]) {
-        return @"Could not save the current DNS settings";
-    }
-    for (NSString *service in services) {
-        [self setDNS:@[@"127.0.0.1"] service:service];
-    }
-    [self flushDNSCache];
-    return nil;
+- (WPDNSOverride *)dnsOverride {
+    __weak typeof(self) weakSelf = self;
+    return [[WPDNSOverride alloc] initWithBackupPath:kWPDNSBackup
+                                              runner:^NSString *(NSString *path, NSArray<NSString *> *args) {
+        return [weakSelf runTool:path args:args];
+    }];
 }
 
 - (void)restoreDNS {
@@ -536,22 +494,7 @@ static NSString *WPContainingAppPath(void) {
 
 // Must run on WPDNSQueue.
 - (void)restoreDNSNow {
-    NSDictionary *backup = [NSDictionary dictionaryWithContentsOfFile:kWPDNSBackup];
-    if (!backup) {
-        return;
-    }
-    NSMutableDictionary *failed = [NSMutableDictionary dictionary];
-    for (NSString *service in backup) {
-        if (![self setDNS:backup[service] service:service]) {
-            failed[service] = backup[service];
-        }
-    }
-    if (failed.count) {
-        [failed writeToFile:kWPDNSBackup atomically:YES];
-    } else {
-        [[NSFileManager defaultManager] removeItemAtPath:kWPDNSBackup error:nil];
-    }
-    [self flushDNSCache];
+    [[self dnsOverride] restore];
 }
 
 - (void)setTunDNS:(BOOL)enabled reply:(stringReplyBlock)reply {
@@ -559,7 +502,7 @@ static NSString *WPContainingAppPath(void) {
         BOOL override = enabled && self.coreTask.isRunning;
         dispatch_async(WPDNSQueue(), ^{
             if (override) {
-                reply([self overrideDNS]);
+                reply([[self dnsOverride] apply]);
             } else {
                 [self restoreDNSNow];
                 reply(nil);
