@@ -46,57 +46,16 @@ extension AppDelegate {
         // carry state, so derive the new value from the persisted setting
         // instead of the sender.
         let enable = !Settings.tunEnabled
-        Settings.tunEnabled = enable
-        enhanceTunModeMenuItem.state = enable ? .on : .off
+        record(enabled: enable)
         Task { [weak self, enable] in
             guard let self else { return }
             defer { self.isTunToggleInFlight = false }
-            // Wait out any still-settling start attempt so the restart below
-            // actually picks up the new tun setting.
+            // Wait out any still-settling start attempt so a restart actually
+            // picks up the new tun setting.
             while self.coreStartInFlight {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            // A root core can switch TUN in place, so its ports stay open.
-            if ConfigManager.shared.isRunning, CoreProcessManager.runsAsRoot {
-                // Restore DNS before TUN goes away; set it after TUN is up.
-                if !enable { await self.syncTunDNS(enabled: false) }
-                if await ApiClient.shared.setTun(enabled: enable) {
-                    if enable { await self.syncTunDNS(enabled: true) }
-                    if Settings.killSwitchEnabled,
-                       let killSwitchError = await KillSwitchManager.shared.applyNow() {
-                        Logger.log("kill switch failed: \(killSwitchError)", level: .error)
-                    }
-                } else {
-                    Settings.tunEnabled = !enable
-                    self.enhanceTunModeMenuItem.state = enable ? .off : .on
-                    // DNS was restored above; put it back if TUN stayed on.
-                    await self.syncTunDNS(enabled: Settings.tunEnabled)
-                    WaypointNotifier
-                        .post(title: NSLocalizedString("Enhanced Mode Failed", comment: ""),
-                              info: "The core could not switch TUN. Check the log.",
-                              notiOnly: false)
-                }
-                return
-            }
-            core.stop()
-            ConfigManager.shared.isRunning = false
-            self.startProxy()
-            // CoreProcessManager probes readiness for up to 10s before
-            // settling isRunning; give the start attempt time to settle.
-            for _ in 0 ..< 60 {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                if ConfigManager.shared.isRunning { return }
-                if self.lastCoreStartError != nil { break }
-            }
-            guard !ConfigManager.shared.isRunning else { return }
-            // Start failed (e.g. helper unavailable); revert the toggle and
-            // bring back the previously working proxy without TUN.
-            Settings.tunEnabled = !enable
-            self.enhanceTunModeMenuItem.state = enable ? .off : .on
-            WaypointNotifier
-                .post(title: NSLocalizedString("Enhanced Mode Failed", comment: ""),
-                      info: NSLocalizedString("Failed to apply Enhanced Mode. Please install the helper tool first.", comment: ""))
-            self.startProxy()
+            await EnhancedModeSwitcher.apply(enable: enable, in: self)
         }
     }
 
@@ -317,5 +276,53 @@ extension AppDelegate {
 
     @IBAction func actionSetUpdateInterval(_ sender: Any) {
         RemoteConfigManager.showAdd()
+    }
+}
+
+extension AppDelegate: EnhancedModeEnvironment {
+    var canSwitchInPlace: Bool {
+        ConfigManager.shared.isRunning && CoreProcessManager.runsAsRoot
+    }
+
+    func record(enabled: Bool) {
+        Settings.tunEnabled = enabled
+        enhanceTunModeMenuItem.state = enabled ? .on : .off
+    }
+
+    func setTun(enabled: Bool) async -> Bool {
+        await ApiClient.shared.setTun(enabled: enabled)
+    }
+
+    func setDNS(enabled: Bool) async {
+        await syncTunDNS(enabled: enabled)
+    }
+
+    func restartCore() async -> Bool {
+        core.stop()
+        ConfigManager.shared.isRunning = false
+        startProxy()
+        // Readiness is probed for up to 10s before isRunning settles.
+        for _ in 0 ..< 60 {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if ConfigManager.shared.isRunning { return true }
+            if lastCoreStartError != nil { break }
+        }
+        return ConfigManager.shared.isRunning
+    }
+
+    func reapplyKillSwitch() async {
+        guard Settings.killSwitchEnabled,
+              let error = await KillSwitchManager.shared.applyNow() else { return }
+        Logger.log("kill switch failed: \(error)", level: .error)
+    }
+
+    func report(_ failure: EnhancedModeFailure) {
+        let info = switch failure {
+        case .couldNotSwitch: "The core could not switch TUN. Check the log."
+        case .couldNotStart: "The core could not start. Check the helper tool and the log."
+        }
+        WaypointNotifier.post(title: NSLocalizedString("Enhanced Mode Failed", comment: ""),
+                              info: info,
+                              notiOnly: false)
     }
 }
