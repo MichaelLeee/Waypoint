@@ -62,8 +62,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // Task, so a failed core start can surface its real error immediately.
     var lastCoreStartError: Error?
 
-    // True while a core start attempt is between spawn and readiness.
-    var coreStartInFlight = false
+    // Start, reload and Enhanced Mode changes run through here, one at a time.
+    let proxyOperations = SerialOperations()
 
     // True while a TUN toggle is waiting for its restart to settle.
     var isTunToggleInFlight = false

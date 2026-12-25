@@ -39,15 +39,15 @@ extension AppDelegate {
     }
 
     func startProxy() {
-        // Guard concurrent starts too: isRunning only becomes true after full
-        // startup success, so without this overlapping invocations (menu
-        // toggle + config reload + network change) each kill the previous
-        // attempt's core during the up-to-10s readiness window.
-        if ConfigManager.shared.isRunning || coreStartInFlight { return }
-        coreStartInFlight = true
+        proxyOperations.add { [weak self] in
+            _ = await self?.performStart()
+        }
+    }
 
-        // Cleared synchronously so a stale failure from a previous attempt
-        // can't abort an updateConfig poll that started before this Task.
+    /// Starts the core if it is not running. Only call from inside a
+    /// `proxyOperations` operation, so two starts never overlap.
+    func performStart() async -> Bool {
+        if ConfigManager.shared.isRunning { return true }
         lastCoreStartError = nil
 
         if !Settings.isApiSecretSet {
@@ -80,66 +80,63 @@ extension AppDelegate {
 
         Logger.log("Trying start proxy, allow lan: \(ConfigManager.allowConnectFromLan) custom port: \(Settings.proxyPort)")
 
-        Task { [weak self] in
-            guard let self else { return }
-            defer { self.coreStartInFlight = false }
-            MitmProxyServer.ensureRunning()
-            let configPath: String = await withCheckedContinuation { continuation in
-                ConfigManager.getEffectiveConfigPath(configName: ConfigManager.selectConfigName) {
-                    continuation.resume(returning: $0)
-                }
+        MitmProxyServer.ensureRunning()
+        let configPath: String = await withCheckedContinuation { continuation in
+            ConfigManager.getEffectiveConfigPath(configName: ConfigManager.selectConfigName) {
+                continuation.resume(returning: $0)
             }
-
-            core.onUnexpectedExit = { [weak self] in
-                ConfigManager.shared.isRunning = false
-                MitmProxyServer.shared.stop()
-                // The core held the pf anchor's pass rules; drop the lockout
-                // immediately so the user keeps network access.
-                Task { await KillSwitchManager.shared.clear() }
-                self?.proxyModeMenuItem.isEnabled = false
-                self?.dashboardMenuItem.isEnabled = false
-                WaypointNotifier.postConfigErrorNotice(msg: "mihomo core exited unexpectedly.")
-            }
-
-            do {
-                try await core.start(configPath: configPath,
-                                                          homeDir: kConfigFolderPath,
-                                                          externalController: apiAddr,
-                                                          secret: secret,
-                                                          externalUI: externalUI)
-                ConfigManager.shared.allowExternalControl = !apiAddr.contains("127.0.0.1") && !apiAddr.contains("localhost")
-                ConfigManager.shared.apiPort = String(port)
-                ConfigManager.shared.apiSecret = secret
-                ConfigManager.shared.isRunning = true
-                self.proxyModeMenuItem.isEnabled = true
-                self.dashboardMenuItem.isEnabled = true
-                // A running core is all the streams need, so start them (and take
-                // a config snapshot) here instead of only after a successful
-                // config PUT. A failed PUT used to leave the speed indicator,
-                // the dashboard and "Set as system proxy" with nothing to read,
-                // for the rest of the session.
-                self.syncConfig()
-                self.resetStreamApi()
-                await self.syncTunDNS(enabled: Settings.tunEnabled)
-                if Settings.killSwitchEnabled {
-                    if let killSwitchError = await KillSwitchManager.shared.applyNow() {
-                        Logger.log("kill switch failed: \(killSwitchError)", level: .error)
-                    }
-                }
-            } catch {
-                lastCoreStartError = error
-                ConfigManager.shared.isRunning = false
-                self.proxyModeMenuItem.isEnabled = false
-                // The engine was started above because building the effective
-                // config needs its bound port; with no core to feed it, leaving
-                // it listening would keep intercepting after the app reports the
-                // proxy as off.
-                MitmProxyServer.shared.stop()
-                Logger.log(error.localizedDescription, level: .error)
-                WaypointNotifier.postConfigErrorNotice(msg: error.localizedDescription)
-            }
-            Logger.log("Start proxy done")
         }
+
+        core.onUnexpectedExit = { [weak self] in
+            ConfigManager.shared.isRunning = false
+            MitmProxyServer.shared.stop()
+            // The core held the pf anchor's pass rules; drop the lockout
+            // immediately so the user keeps network access.
+            Task { await KillSwitchManager.shared.clear() }
+            self?.proxyModeMenuItem.isEnabled = false
+            self?.dashboardMenuItem.isEnabled = false
+            WaypointNotifier.postConfigErrorNotice(msg: "mihomo core exited unexpectedly.")
+        }
+
+        do {
+            try await core.start(configPath: configPath,
+                                                      homeDir: kConfigFolderPath,
+                                                      externalController: apiAddr,
+                                                      secret: secret,
+                                                      externalUI: externalUI)
+            ConfigManager.shared.allowExternalControl = !apiAddr.contains("127.0.0.1") && !apiAddr.contains("localhost")
+            ConfigManager.shared.apiPort = String(port)
+            ConfigManager.shared.apiSecret = secret
+            ConfigManager.shared.isRunning = true
+            self.proxyModeMenuItem.isEnabled = true
+            self.dashboardMenuItem.isEnabled = true
+            // A running core is all the streams need, so start them (and take
+            // a config snapshot) here instead of only after a successful
+            // config PUT. A failed PUT used to leave the speed indicator,
+            // the dashboard and "Set as system proxy" with nothing to read,
+            // for the rest of the session.
+            self.syncConfig()
+            self.resetStreamApi()
+            await self.syncTunDNS(enabled: Settings.tunEnabled)
+            if Settings.killSwitchEnabled {
+                if let killSwitchError = await KillSwitchManager.shared.applyNow() {
+                    Logger.log("kill switch failed: \(killSwitchError)", level: .error)
+                }
+            }
+        } catch {
+            lastCoreStartError = error
+            ConfigManager.shared.isRunning = false
+            self.proxyModeMenuItem.isEnabled = false
+            // The engine was started above because building the effective
+            // config needs its bound port; with no core to feed it, leaving
+            // it listening would keep intercepting after the app reports the
+            // proxy as off.
+            MitmProxyServer.shared.stop()
+            Logger.log(error.localizedDescription, level: .error)
+            WaypointNotifier.postConfigErrorNotice(msg: error.localizedDescription)
+        }
+        Logger.log("Start proxy done")
+        return ConfigManager.shared.isRunning
     }
 
     func applyRuntimeGeneralSettings() async {
@@ -242,7 +239,7 @@ extension AppDelegate {
 
         ProxyNameMeasurer.cleanCache()
 
-        Task { [weak self] in
+        proxyOperations.add { [weak self] in
             guard let self else { return }
             // Reject a bad file before it can touch the running core.
             if let invalid = await self.validateConfig(named: config) {
@@ -251,21 +248,8 @@ extension AppDelegate {
                 completeHandler?(invalid)
                 return
             }
-            self.startProxy()
-            // startProxy() launches the core asynchronously (readiness alone
-            // can take up to 10s), so wait for it here instead of failing on
-            // a synchronous isRunning check that would always be false. The
-            // wait ends early once the start attempt reports a failure.
-            var waitedNanos = 0
-            while !ConfigManager.shared.isRunning,
-                  lastCoreStartError == nil,
-                  waitedNanos < 11_000_000_000 {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                waitedNanos += 200_000_000
-            }
-            guard ConfigManager.shared.isRunning else {
-                // The start attempt failed (its real error is posted by
-                // startProxy's catch); surface the failure to this caller too.
+            guard await self.performStart() else {
+                // The start's own error is already posted; tell this caller too.
                 let err: ErrorString = lastCoreStartError?.localizedDescription
                     ?? NSLocalizedString("Proxy core is not running. Check the log for details.", comment: "")
                 UpdateConfigAction.showError(text: err, configName: config)
