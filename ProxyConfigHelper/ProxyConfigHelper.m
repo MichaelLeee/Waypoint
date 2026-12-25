@@ -32,6 +32,16 @@ ProxyConfigRemoteProcessProtocol
 
 static NSString * const kWPDNSBackup = @"/Library/Application Support/Waypoint/dns-backup.plist";
 
+// Serial, so overrides and restores never overlap or block other requests.
+static dispatch_queue_t WPDNSQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("org.waypnt.waypoint.dns", DISPATCH_QUEUE_SERIAL);
+    });
+    return queue;
+}
+
 @implementation ProxyConfigHelper
 - (instancetype)init {
     
@@ -518,6 +528,14 @@ static NSString *WPContainingAppPath(void) {
 }
 
 - (void)restoreDNS {
+    // Waits for any override already queued, so the order is kept.
+    dispatch_sync(WPDNSQueue(), ^{
+        [self restoreDNSNow];
+    });
+}
+
+// Must run on WPDNSQueue.
+- (void)restoreDNSNow {
     NSDictionary *backup = [NSDictionary dictionaryWithContentsOfFile:kWPDNSBackup];
     if (!backup) {
         return;
@@ -538,12 +556,15 @@ static NSString *WPContainingAppPath(void) {
 
 - (void)setTunDNS:(BOOL)enabled reply:(stringReplyBlock)reply {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (enabled && self.coreTask.isRunning) {
-            reply([self overrideDNS]);
-        } else {
-            [self restoreDNS];
-            reply(nil);
-        }
+        BOOL override = enabled && self.coreTask.isRunning;
+        dispatch_async(WPDNSQueue(), ^{
+            if (override) {
+                reply([self overrideDNS]);
+            } else {
+                [self restoreDNSNow];
+                reply(nil);
+            }
+        });
     });
 }
 

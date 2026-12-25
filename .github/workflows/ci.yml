@@ -10,6 +10,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  core-smoke:
+    name: Core smoke test
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+
+      # The build job stubs the core; this one runs the pinned release binary.
+      - name: Fetch pinned mihomo
+        run: cd Waypoint/goWaypoint && python3 bundle_mihomo.py --official
+
+      - name: Smoke test
+        timeout-minutes: 3
+        run: scripts/core-smoke.sh
+
   build:
     name: Build (macOS 26)
     runs-on: macos-26
