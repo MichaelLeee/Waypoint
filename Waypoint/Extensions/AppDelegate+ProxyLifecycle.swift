@@ -172,11 +172,32 @@ extension AppDelegate {
             WaypointNotifier.postConfigErrorNotice(
                 msg: "Enhanced Mode needs `dns.listen: 0.0.0.0:53` in your config. System DNS was not changed.")
         }
-        helper.setTunDNS(enabled && listening) { error in
+        let apply = enabled && listening
+        helper.setTunDNS(apply) { error in
             if let error {
                 Logger.log("failed to set DNS: \(error)", level: .error)
+            } else if apply {
+                Task { @MainActor in await AppDelegate.shared.warnIfDNSOverridden() }
             }
         }
+    }
+
+    /// A DNS profile or filter can answer instead of the core without any
+    /// error, so look a name up the way apps do.
+    private func warnIfDNSOverridden() async {
+        let name = ConfigManager.selectConfigName
+        let path: String = await withCheckedContinuation { continuation in
+            ConfigManager.getEffectiveConfigPath(configName: name) {
+                continuation.resume(returning: $0)
+            }
+        }
+        guard let config = try? String(contentsOfFile: path, encoding: .utf8),
+              DNSOverrideCheck.usesDefaultFakeIP(config) else { return }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        let addresses = await Task.detached { DNSOverrideCheck.resolveIPv4("www.gstatic.com") }.value
+        guard Settings.tunEnabled, DNSOverrideCheck.isOverridden(addresses) else { return }
+        WaypointNotifier.postConfigErrorNotice(
+            msg: "Another DNS service is answering instead of Waypoint. Check for a DNS profile, a network filter or a VPN.")
     }
 
     func resetStreamApi() {

@@ -22,7 +22,7 @@ extension TunConfig {
     /// real error).
     /// Sets `enable` in the top-level `tun:` block, keeping the user's other
     /// TUN settings, or appends a default block when there is none.
-    private static func settingTun(enabled: Bool, in config: String) -> String {
+    static func settingTun(enabled: Bool, in config: String) -> String {
         var lines = config.components(separatedBy: "\n")
         var block = TunConfig()
         block.enable = enabled
@@ -56,7 +56,7 @@ extension TunConfig {
 
     /// Recovers domain names for connections that arrive with only an IP, so
     /// domain rules still match. A user's own `sniffer:` block is kept.
-    private static func addingSniffer(to config: String) -> String {
+    static func addingSniffer(to config: String) -> String {
         let lines = config.components(separatedBy: "\n")
         guard !lines.contains(where: { $0.hasPrefix("sniffer:") }) else { return config }
         return config + """
