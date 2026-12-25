@@ -20,6 +20,12 @@ jobs:
       - name: Fetch pinned mihomo
         run: cd Waypoint/goWaypoint && python3 bundle_mihomo.py --official
 
+      - name: DNS override tests
+        run: |
+          clang -fobjc-arc -framework Foundation -I ProxyConfigHelper \
+            ProxyConfigHelper/WPDNSOverride.m Tests-helper/dns_override_test.m -o /tmp/dns_test
+          /tmp/dns_test
+
       - name: Smoke test
         timeout-minutes: 3
         run: scripts/core-smoke.sh
