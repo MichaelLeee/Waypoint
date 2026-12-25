@@ -69,6 +69,8 @@ extension AppDelegate {
                 } else {
                     Settings.tunEnabled = !enable
                     self.enhanceTunModeMenuItem.state = enable ? .off : .on
+                    // DNS was restored above; put it back if TUN stayed on.
+                    await self.syncTunDNS(enabled: Settings.tunEnabled)
                     WaypointNotifier
                         .post(title: NSLocalizedString("Enhanced Mode Failed", comment: ""),
                               info: "The core could not switch TUN. Check the log.",

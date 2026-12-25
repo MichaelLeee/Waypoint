@@ -83,9 +83,18 @@ final class SettingsStore {
     // TUN & DNS
     var tunEnabled = Settings.tunEnabled {
         didSet {
-            Settings.tunEnabled = tunEnabled
-            // Keep the status-bar menu checkmark in sync.
-            AppDelegate.shared.enhanceTunModeMenuItem?.state = tunEnabled ? .on : .off
+            // Equal means this is only a refresh from the saved value.
+            guard tunEnabled != Settings.tunEnabled,
+                  let item = AppDelegate.shared.enhanceTunModeMenuItem else { return }
+            // Same path as the menu bar, so the change takes effect now.
+            AppDelegate.shared.actionEnhanceTunMode(item)
+            // The switch can be refused or reverted: show what really happened.
+            Task { [weak self] in
+                while AppDelegate.shared.isTunToggleInFlight {
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                }
+                self?.tunEnabled = Settings.tunEnabled
+            }
         }
     }
     var fakeIPEnabled = Settings.fakeIPEnabled {
