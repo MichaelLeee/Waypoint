@@ -53,3 +53,13 @@ extension AppDelegate {
         }
     }
 }
+
+extension AppDelegate {
+    @objc func actionShowStatus(_ sender: Any?) {
+        showStatusPanel()
+    }
+
+    @objc func actionCopyDiagnostics(_ sender: Any?) {
+        copyDiagnostics()
+    }
+}

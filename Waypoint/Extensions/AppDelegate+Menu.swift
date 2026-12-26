@@ -213,6 +213,9 @@ extension AppDelegate {
                                    modifiers: [.command, .shift])
         menu.addItem(connectionsMenuItem)
 
+        menu.addItem(item("Status", action: #selector(actionShowStatus(_:))))
+        menu.addItem(item("Copy Diagnostics", action: #selector(actionCopyDiagnostics(_:))))
+
         menu.addItem(.separator())
 
         let configsItem = item("Configs")
