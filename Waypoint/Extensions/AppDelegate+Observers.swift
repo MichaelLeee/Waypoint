@@ -13,6 +13,8 @@ import WaypointNetworking
 extension AppDelegate {
     func setupStatusMenuItemData() {
         enhanceTunModeMenuItem.state = Settings.tunEnabled ? .on : .off
+        // The sink below only fires on a change, so show the saved choice now.
+        proxySettingMenuItem.state = ConfigManager.shared.proxyPortAutoSet ? .on : .off
         // Otherwise the checkmark is stale until the first toggle: the action
         // now derives its new value from the manager, and this sink mirrors it.
         showNetSpeedIndicatorMenuItem.state = ConfigManager.shared.showNetSpeedIndicator ? .on : .off

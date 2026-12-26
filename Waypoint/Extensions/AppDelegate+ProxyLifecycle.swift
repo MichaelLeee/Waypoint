@@ -80,6 +80,7 @@ extension AppDelegate {
 
         Logger.log("Trying start proxy, allow lan: \(ConfigManager.allowConnectFromLan) custom port: \(Settings.proxyPort)")
 
+        await waitForHelperCheck()
         MitmProxyServer.ensureRunning()
         let configPath: String = await withCheckedContinuation { continuation in
             ConfigManager.getEffectiveConfigPath(configName: ConfigManager.selectConfigName) {
@@ -136,16 +137,56 @@ extension AppDelegate {
             WaypointNotifier.postConfigErrorNotice(msg: error.localizedDescription)
         }
         Logger.log("Start proxy done")
-        if ConfigManager.shared.isRunning { await applySavedSystemProxy() }
+        if ConfigManager.shared.isRunning { await ensureProxyPort() }
         return ConfigManager.shared.isRunning
     }
 
-    /// The proxy ports are only known once the core answers, so a saved
-    /// "Set as System Proxy" has to be applied here, not at launch.
-    private func applySavedSystemProxy() async {
-        guard ConfigManager.shared.proxyPortAutoSet, !ConfigManager.shared.proxyShouldPaused,
-              let config = await ApiClient.shared.requestConfig() else { return }
+    /// Waits for the helper check, so that a launch does not start a user core
+    /// just because the check had not answered yet.
+    private func waitForHelperCheck() async {
+        for _ in 0 ..< 30 {
+            if CoreProcessManager.helperInstalled
+                || PrivilegedHelperManager.shared.isHelperCheckFinished.value { return }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    /// mihomo keeps running when a port fails to bind, typically just after a
+    /// relaunch while old connections linger, and does not retry by itself.
+    /// Only call from inside a `proxyOperations` operation.
+    func ensureProxyPort() async {
+        let preferred = Settings.proxyPort > 0 ? Settings.proxyPort : 7890
+        if let config = await ApiClient.shared.requestConfig(), isUsable(config) {
+            applyProxy(config)
+            return
+        }
+        // Retry the preferred port for a few seconds, then try the next ones.
+        let candidates = Array(repeating: preferred, count: 6) + Array(preferred + 2 ..< preferred + 12)
+        for candidate in candidates {
+            guard let port = UInt16(exactly: candidate),
+                  !CoreProcessManager.isListening(port: port),
+                  await ApiClient.shared.updateProxyPort(candidate) else { continue }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            // The PATCH succeeds even when the bind fails: read the port back.
+            guard let config = await ApiClient.shared.requestConfig(), isUsable(config) else { continue }
+            Logger.log("proxy port recovered on \(config.usedHttpPort)", level: .warning)
+            applyProxy(config)
+            return
+        }
+        if ConfigManager.shared.proxyPortAutoSet {
+            systemProxy.disableProxy(forceDisable: false, complete: nil)
+        }
+        WaypointNotifier.postConfigErrorNotice(msg: "The proxy port could not be opened.")
+    }
+
+    private func isUsable(_ config: WaypointConfig) -> Bool {
+        guard config.usedSocksPort > 0, let port = UInt16(exactly: config.usedHttpPort), port > 0 else { return false }
+        return CoreProcessManager.isListening(port: port)
+    }
+
+    private func applyProxy(_ config: WaypointConfig) {
         ConfigManager.shared.currentConfig = config
+        guard ConfigManager.shared.proxyPortAutoSet, !ConfigManager.shared.proxyShouldPaused else { return }
         systemProxy.enableProxy()
     }
 
@@ -284,6 +325,8 @@ extension AppDelegate {
             if let err {
                 UpdateConfigAction.showError(text: err, configName: config)
             } else {
+                // A reload reopens the listeners, so check them again.
+                await self.ensureProxyPort()
                 self.syncConfig()
                 self.resetStreamApi()
                 self.runAfterConfigReload?()
