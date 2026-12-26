@@ -201,8 +201,6 @@ extension AppDelegate {
 
         menu.addItem(.separator())
 
-        menu.addItem(item("Benchmark", action: #selector(actionSpeedTest(_:)), key: "t"))
-
         dashboardMenuItem = item("Dashboard", action: #selector(actionDashboard(_:)), key: "d")
         dashboardMenuItem.isEnabled = false
         menu.addItem(dashboardMenuItem)

@@ -3,27 +3,35 @@ import Foundation
 @testable import WaypointNetworking
 
 struct WireModelTests {
+    // The shape mihomo sends: endpoint details nested under "metadata".
     private let metadataJSON = #"""
     {
-      "network": "tcp",
-      "type": "HTTP Connect",
-      "sourceIP": "127.0.0.1",
-      "destinationIP": "1.2.3.4",
-      "sourcePort": "59217",
-      "destinationPort": "443",
-      "host": "example.com",
+      "id": "conn-1",
+      "metadata": {
+        "network": "tcp",
+        "type": "HTTP Connect",
+        "sourceIP": "127.0.0.1",
+        "destinationIP": "1.2.3.4",
+        "sourcePort": "59217",
+        "destinationPort": "443",
+        "host": "example.com",
+        "processPath": "/Applications/Foo.app/Contents/MacOS/Foo"
+      },
       "chains": ["Proxy", "GLOBAL"],
       "rule": "DOMAIN-SUFFIX",
       "rulePayload": "example.com",
-      "start": "2026-09-07T12:00:00.123+0000",
+      "start": "2026-12-26T18:44:40.598971985Z",
       "upload": 100,
-      "download": 200,
-      "id": "conn-1",
-      "metadata": {
-        "processPath": "/Applications/Foo.app/Contents/MacOS/Foo"
-      }
+      "download": 200
     }
     """#
+
+    @Test func decodesOffsetTimestamps() throws {
+        let json = metadataJSON.replacingOccurrences(of: "40.598971985Z", with: "40.5-08:00")
+        let meta = try ApiClient.connectionsDecoder.decode(
+            ConnectionsWireMetadata.self, from: Data(json.utf8))
+        #expect(meta.start > Date(timeIntervalSince1970: 0))
+    }
 
     @Test func decodesFullConnectionMetadata() throws {
         let meta = try ApiClient.connectionsDecoder.decode(
