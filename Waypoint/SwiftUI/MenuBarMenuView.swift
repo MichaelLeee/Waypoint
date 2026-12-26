@@ -305,6 +305,9 @@ struct MenuBarMenuView: View {
                 Button(NSLocalizedString("Settings", comment: "")) {
                     AppDelegate.shared.actionMoreSetting(NSApplication.shared)
                 }
+                Button("Status") {
+                    AppDelegate.shared.showStatusPanel()
+                }
                 Button("Copy Diagnostics") {
                     AppDelegate.shared.copyDiagnostics()
                 }

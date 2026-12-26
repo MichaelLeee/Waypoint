@@ -7,7 +7,7 @@ import Foundation
 
 /// A plain-text snapshot of what the app and the system believe, safe to paste.
 enum DiagnosticsReport {
-    struct State {
+    struct State: Sendable {
         var appVersion: String
         var coreRunning: Bool
         var coreRunsAsRoot: Bool

@@ -6,14 +6,14 @@
 import AppKit
 
 extension AppDelegate {
-    func copyDiagnostics() {
+    func showStatusPanel() {
+        SwiftUIWindowController.create(title: "Status", content: StatusPanelView())
+            .showWindow(nil)
+    }
+
+    /// What the app and the system believe right now.
+    func diagnosticsState() async -> DiagnosticsReport.State {
         let port = ConfigManager.shared.currentConfig?.usedHttpPort ?? 0
-        let logs = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Waypoint/Logs")
-        let coreLog = CoreProcessManager.runsAsRoot
-            ? URL(fileURLWithPath: "/Library/Logs/Waypoint/core.log")
-            : logs.appendingPathComponent("core.log")
-        let appLog = Logger.shared.logFilePath()
         var state = DiagnosticsReport.State(
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?",
             coreRunning: ConfigManager.shared.isRunning,
@@ -26,11 +26,21 @@ extension AppDelegate {
             dnsPortAnswers: CoreProcessManager.isListening(port: 53),
             lookup: [],
             lastStartError: lastCoreStartError?.localizedDescription)
+        state.lookup = await Task.detached { DNSOverrideCheck.resolveIPv4("www.gstatic.com") }.value
+        return state
+    }
+
+    func copyDiagnostics() {
+        let logs = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Waypoint/Logs")
+        let coreLog = CoreProcessManager.runsAsRoot
+            ? URL(fileURLWithPath: "/Library/Logs/Waypoint/core.log")
+            : logs.appendingPathComponent("core.log")
+        let appLog = Logger.shared.logFilePath()
 
         Task {
-            let report = await Task.detached { [state] () -> String in
-                var state = state
-                state.lookup = DNSOverrideCheck.resolveIPv4("www.gstatic.com")
+            let state = await diagnosticsState()
+            let report = await Task.detached {
                 let app = (try? String(contentsOfFile: appLog, encoding: .utf8)) ?? ""
                 let core = (try? String(contentsOf: coreLog, encoding: .utf8)) ?? ""
                 return DiagnosticsReport.render(state, appLog: app, coreLog: core)
