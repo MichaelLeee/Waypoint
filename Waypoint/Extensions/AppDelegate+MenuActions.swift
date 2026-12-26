@@ -282,6 +282,7 @@ extension AppDelegate: EnhancedModeEnvironment {
     func record(enabled: Bool) {
         Settings.tunEnabled = enabled
         enhanceTunModeMenuItem.state = enabled ? .on : .off
+        refreshStatusIcon()
     }
 
     func setTun(enabled: Bool) async -> Bool {
@@ -312,5 +313,15 @@ extension AppDelegate: EnhancedModeEnvironment {
         WaypointNotifier.post(title: NSLocalizedString("Enhanced Mode Failed", comment: ""),
                               info: info,
                               notiOnly: false)
+    }
+}
+
+extension AppDelegate {
+    /// The menu bar icon is lit when Waypoint is handling traffic either way:
+    /// through the system proxy (and not paused), or through Enhanced Mode.
+    func refreshStatusIcon() {
+        let config = ConfigManager.shared
+        let proxying = config.proxyPortAutoSet && !config.isProxySetByOther && !config.proxyShouldPaused
+        statusItemView.updateViewStatus(enableProxy: proxying || Settings.tunEnabled)
     }
 }
