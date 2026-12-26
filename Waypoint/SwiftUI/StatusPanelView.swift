@@ -7,6 +7,8 @@ import SwiftUI
 
 struct StatusPanelView: View {
     @State private var rows: [StatusSummary.Row] = []
+    @State private var confirmingRestore = false
+    @State private var restoring = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -27,12 +29,33 @@ struct StatusPanelView: View {
                 .accessibilityElement(children: .combine)
             }
             Divider()
-            Button("Copy Diagnostics") {
-                AppDelegate.shared.copyDiagnostics()
+            HStack {
+                Button("Copy Diagnostics") {
+                    AppDelegate.shared.copyDiagnostics()
+                }
+                Spacer()
+                if restoring {
+                    ProgressView().controlSize(.small)
+                }
+                Button("Restore Network…") {
+                    confirmingRestore = true
+                }
+                .disabled(restoring)
             }
         }
         .padding(20)
         .frame(width: 360)
+        .confirmationDialog("Restore your network?", isPresented: $confirmingRestore) {
+            Button("Restore", role: .destructive) {
+                restoring = true
+                Task {
+                    await AppDelegate.shared.restoreNetwork()
+                    restoring = false
+                }
+            }
+        } message: {
+            Text("This turns off Enhanced Mode and the system proxy, restores your DNS and restarts the core.")
+        }
         // Cancelled when the view goes away.
         .task {
             while !Task.isCancelled {
