@@ -45,6 +45,14 @@ sleep 1
 [ "$(proxied)" = ok ] || fail "proxy port broken after reload"
 api "http://$API/configs" | grep -q "\"mixed-port\":$PROXY" || fail "reload lost the proxy port"
 
+# The app reads endpoint details from "metadata"; check the core still sends it.
+python3 -c 'import socket,time;s=socket.socket();s.bind(("127.0.0.1",18192));s.listen();c,_=s.accept();time.sleep(8)' & HOLD=$!
+sleep 1
+curl -s -m 6 -p --noproxy '' -x http://127.0.0.1:$PROXY http://127.0.0.1:18192/ > /dev/null 2>&1 & TUNNEL=$!
+sleep 1
+api "http://$API/connections" | grep -q '"metadata":{"network"' || fail "connection format changed"
+kill $HOLD $TUNNEL 2>/dev/null
+
 # A port held by someone else reads back as 0; another port then works. The
 # app relies on this to recover after a relaunch.
 python3 -m http.server 17891 --bind 127.0.0.1 --directory "$DIR" > /dev/null 2>&1 & BUSY=$!

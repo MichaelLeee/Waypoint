@@ -65,13 +65,16 @@ public struct ConnectionsWireMetadata: Sendable, Decodable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        network = try container.decode(String.self, forKey: .network)
-        type = try container.decode(String.self, forKey: .type)
-        sourceIP = try container.decode(String.self, forKey: .sourceIP)
-        destinationIP = try container.decode(String.self, forKey: .destinationIP)
-        sourcePort = try container.decode(String.self, forKey: .sourcePort)
-        destinationPort = try container.decode(String.self, forKey: .destinationPort)
-        host = try container.decode(String.self, forKey: .host)
+        // mihomo puts everything about the endpoint under "metadata".
+        let metadata = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .metadata)
+        network = try metadata.decode(String.self, forKey: .network)
+        type = try metadata.decode(String.self, forKey: .type)
+        sourceIP = try metadata.decode(String.self, forKey: .sourceIP)
+        destinationIP = try metadata.decode(String.self, forKey: .destinationIP)
+        sourcePort = try metadata.decode(String.self, forKey: .sourcePort)
+        destinationPort = try metadata.decode(String.self, forKey: .destinationPort)
+        host = try metadata.decode(String.self, forKey: .host)
+        processPath = try metadata.decodeIfPresent(String.self, forKey: .processPath)
         chains = try container.decode([String].self, forKey: .chains)
         rule = try container.decode(String.self, forKey: .rule)
         rulePayload = try container.decodeIfPresent(String.self, forKey: .rulePayload) ?? ""
@@ -79,8 +82,6 @@ public struct ConnectionsWireMetadata: Sendable, Decodable {
         upload = try container.decode(Int.self, forKey: .upload)
         download = try container.decode(Int.self, forKey: .download)
         id = try container.decode(String.self, forKey: .id)
-        let metadataContainer = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .metadata)
-        processPath = try metadataContainer.decodeIfPresent(String.self, forKey: .processPath)
     }
 }
 

@@ -139,7 +139,17 @@ public actor ApiClient {
     /// connections at all.
     public static let connectionsDecoder: JSONDecoder = {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .formatted(DateFormatter.js)
+        // The core sends nanoseconds, with either "Z" or an offset. Seconds
+        // are enough here, so drop the fraction before parsing.
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let text = try container.decode(String.self)
+                .replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+            guard let date = ISO8601DateFormatter().date(from: text) else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "bad date: \(text)")
+            }
+            return date
+        }
         return decoder
     }()
 
@@ -197,6 +207,8 @@ public actor ApiClient {
             request.setValue(value, forHTTPHeaderField: key)
         }
         let socket = session.webSocketTask(with: request)
+        // The default 1 MiB is exceeded by a busy connections snapshot.
+        socket.maximumMessageSize = 16 * 1024 * 1024
         socket.resume()
         defer { socket.cancel(with: .goingAway, reason: nil) }
         while !Task.isCancelled {
