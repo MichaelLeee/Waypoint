@@ -64,6 +64,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // True while a core start attempt is between spawn and readiness.
     var coreStartInFlight = false
+    var proxyPortTask: Task<Void, Never>?
 
     // True while a TUN toggle is waiting for its restart to settle.
     var isTunToggleInFlight = false

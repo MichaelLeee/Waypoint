@@ -45,6 +45,17 @@ sleep 1
 [ "$(proxied)" = ok ] || fail "proxy port broken after reload"
 api "http://$API/configs" | grep -q "\"mixed-port\":$PROXY" || fail "reload lost the proxy port"
 
+# A port held by someone else reads back as 0; another port then works. The
+# app relies on this to recover after a relaunch.
+python3 -m http.server 17891 --bind 127.0.0.1 --directory "$DIR" > /dev/null 2>&1 & BUSY=$!
+sleep 1
+patch_port() { api -o /dev/null -X PATCH "http://$API/configs" -d "{\"mixed-port\":$1}"; sleep 1; }
+patch_port 17891
+api "http://$API/configs" | grep -q '"mixed-port":0' || fail "a busy port was not reported as 0"
+patch_port $PROXY
+[ "$(proxied)" = ok ] || fail "proxy port did not reopen"
+kill $BUSY
+
 kill $CORE; wait $CORE 2>/dev/null; CORE=""
 [ -z "$(proxied)" ] || fail "proxy still answering after stop"
 echo "core smoke test passed"
