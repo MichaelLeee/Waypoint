@@ -40,7 +40,7 @@ extension AppDelegate {
                 }
             }.store(in: &cancellables)
 
-        statusItemView.updateViewStatus(enableProxy: ConfigManager.shared.proxyPortAutoSet)
+        refreshStatusIcon()
     }
 
     func setupData() {
@@ -69,7 +69,7 @@ extension AppDelegate {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.proxySettingMenuItem.state = status
-                    self.statusItemView.updateViewStatus(enableProxy: status == .on)
+                    self.refreshStatusIcon()
                 }
             }.store(in: &cancellables)
 

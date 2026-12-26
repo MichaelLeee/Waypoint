@@ -138,8 +138,18 @@ extension AppDelegate {
                 Logger.log(error.localizedDescription, level: .error)
                 WaypointNotifier.postConfigErrorNotice(msg: error.localizedDescription)
             }
+            if ConfigManager.shared.isRunning { await self.applySavedSystemProxy() }
             Logger.log("Start proxy done")
         }
+    }
+
+    /// The proxy ports are only known once the core answers, so a saved
+    /// "Set as System Proxy" has to be applied here, not at launch.
+    private func applySavedSystemProxy() async {
+        guard ConfigManager.shared.proxyPortAutoSet, !ConfigManager.shared.proxyShouldPaused,
+              let config = await ApiClient.shared.requestConfig() else { return }
+        ConfigManager.shared.currentConfig = config
+        systemProxy.enableProxy()
     }
 
     func applyRuntimeGeneralSettings() async {
