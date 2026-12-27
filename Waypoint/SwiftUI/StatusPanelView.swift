@@ -7,6 +7,8 @@ import SwiftUI
 
 struct StatusPanelView: View {
     @State private var rows: [StatusSummary.Row] = []
+    @State private var groups: [GroupMonitor.Group] = []
+    @State private var switches: [String] = []
     @State private var confirmingRestore = false
     @State private var restoring = false
 
@@ -27,6 +29,25 @@ struct StatusPanelView: View {
                         .textSelection(.enabled)
                 }
                 .accessibilityElement(children: .combine)
+            }
+            if !groups.isEmpty {
+                Divider()
+                Text("Automatic groups").font(.headline)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(groups) { group in
+                            VStack(alignment: .leading) {
+                                Text("\(group.id): \(group.node)")
+                                Text(group.latency).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        ForEach(switches, id: \.self) { line in
+                            Text(line).font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 160)
             }
             Divider()
             HStack {
@@ -60,6 +81,11 @@ struct StatusPanelView: View {
         .task {
             while !Task.isCancelled {
                 rows = StatusSummary.rows(for: await AppDelegate.shared.diagnosticsState())
+                await GroupMonitor.shared.refresh()
+                groups = GroupMonitor.shared.groups
+                switches = GroupMonitor.shared.log.switches.map {
+                    "\($0.at.formatted(date: .omitted, time: .shortened))  \($0.group): \($0.from) → \($0.to)"
+                }
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
