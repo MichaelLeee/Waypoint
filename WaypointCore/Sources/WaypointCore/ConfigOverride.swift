@@ -16,18 +16,28 @@ public enum ConfigOverride {
     public enum Failure: LocalizedError, Equatable {
         case overrideIsNotAMap
         case configIsNotAMap
+        case unreadable(String)
 
         public var errorDescription: String? {
             switch self {
             case .overrideIsNotAMap: "The override file must be a set of `key: value` settings."
             case .configIsNotAMap: "The config is not a set of `key: value` settings."
+            case let .unreadable(reason): "The override file could not be read. \(reason)"
             }
         }
     }
 
     public static func apply(_ overrideText: String, to configText: String) throws -> String {
         // An empty or comment-only file changes nothing.
-        guard let overrideNode = try Yams.compose(yaml: overrideText) else { return configText }
+        let parsed: Node?
+        do {
+            parsed = try Yams.compose(yaml: overrideText)
+        } catch {
+            // The library's own description names the line or the repeated key;
+            // `localizedDescription` would only give an error number.
+            throw Failure.unreadable(String(describing: error))
+        }
+        guard let overrideNode = parsed else { return configText }
         guard case let .mapping(loaded) = overrideNode else { throw Failure.overrideIsNotAMap }
         guard let configNode = try Yams.compose(yaml: configText),
               case let .mapping(config) = configNode else { throw Failure.configIsNotAMap }

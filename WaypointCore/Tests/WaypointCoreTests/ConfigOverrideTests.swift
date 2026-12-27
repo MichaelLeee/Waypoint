@@ -64,6 +64,16 @@ struct ConfigOverrideTests {
         #expect(try ConfigOverride.apply("# nothing yet\n", to: config) == config)
     }
 
+    @Test("A repeated key is named in the message")
+    func duplicateKey() {
+        do {
+            _ = try ConfigOverride.apply("dns:\n  enable: true\ndns:\n  ipv6: false\n", to: config)
+            Issue.record("expected a failure")
+        } catch {
+            #expect(error.localizedDescription.contains("dns"))
+        }
+    }
+
     @Test("A file that is not a map is refused")
     func refused() {
         #expect(throws: ConfigOverride.Failure.overrideIsNotAMap) {
