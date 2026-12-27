@@ -56,9 +56,11 @@ struct ConfigOverrideTests {
         #expect(tun["stack"] as? String == "gvisor")
     }
 
-    @Test("Names with emoji stay readable, and an empty file changes nothing")
+    // libyaml writes emoji as \U escapes, so compare what a parser reads back.
+    @Test("Names with emoji survive, and an empty file changes nothing")
     func unicodeAndEmpty() throws {
-        #expect(try ConfigOverride.apply("mode: global", to: config).contains("🚀 Direct"))
+        let groups = try #require(try result("mode: global")["proxy-groups"] as? [[String: Any]])
+        #expect(groups.first?["name"] as? String == "🚀 Direct")
         #expect(try ConfigOverride.apply("# nothing yet\n", to: config) == config)
     }
 
