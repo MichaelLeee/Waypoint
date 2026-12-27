@@ -15,6 +15,7 @@ extension AppDelegate {
         enhanceTunModeMenuItem.state = Settings.tunEnabled ? .on : .off
         OverrideFile.startWatching()
         GroupMonitor.shared.start()
+        HealthMonitor.shared.start()
         // The sink below only fires on a change, so show the saved choice now.
         proxySettingMenuItem.state = ConfigManager.shared.proxyPortAutoSet ? .on : .off
         // Otherwise the checkmark is stale until the first toggle: the action
