@@ -70,5 +70,8 @@ class SwiftUIWindowController<Content: View>: NSWindowController, NSWindowDelega
             UserDefaults.standard.set(NSStringFromSize(win.frame.size), forKey: sizeKey)
         }
         onWindowClose?()
+        // Tear the SwiftUI views down. Left attached they can outlive the window,
+        // and their streams and timers keep running.
+        window?.contentViewController = nil
     }
 }
