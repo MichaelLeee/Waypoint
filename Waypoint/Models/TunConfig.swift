@@ -92,7 +92,10 @@ extension TunConfig {
         // mihomo listens on nothing when the config omits ports; the API then
         // reports mixed-port 0 and first launch would trip "Ports Open Fail".
         let needsPorts = !text.hasTopLevelPortKey()
-        guard CoreProcessManager.prefersHelper || Settings.fakeIPEnabled || Settings.adBlockEnabled || mitmActive || needsPorts || sanitized else {
+        // The user's own settings, kept apart from downloaded configs. It sits
+        // in a subfolder so that it is not listed as a config itself.
+        let override = try? String(contentsOfFile: kConfigFolderPath + "overrides/override.yaml", encoding: .utf8)
+        guard override != nil || CoreProcessManager.prefersHelper || Settings.fakeIPEnabled || Settings.adBlockEnabled || mitmActive || needsPorts || sanitized else {
             return sourcePath
         }
         var injected = text
@@ -117,6 +120,16 @@ extension TunConfig {
                 port: Int(mitmPort),
                 hosts: RewriteRuleStore.load().map(\.host)
             )
+        }
+        // Last, so that the other additions never have to read rewritten YAML.
+        if let override {
+            do {
+                injected = try ConfigOverride.apply(override, to: injected)
+            } catch {
+                Logger.log("override ignored: \(error.localizedDescription)", level: .error)
+                UpdateConfigAction.showError(text: "Override ignored: \(error.localizedDescription)",
+                                             configName: "override.yaml")
+            }
         }
         let dir = kConfigFolderPath + ".waypoint/"
         do {
