@@ -57,10 +57,27 @@ struct ConnectionsRootView: View {
                 }
             } primaryAction: { _ in }
 
+            if selection.count == 1,
+               let row = store.filteredRows.first(where: { selection.contains($0.id) }) {
+                Divider()
+                explanation(for: row)
+            }
+
             Divider()
             footer
         }
         .frame(minWidth: 720, minHeight: 480)
+    }
+
+    private func explanation(for row: ConnectionRow) -> some View {
+        let lines = ConnectionExplanation.lines(host: row.host, destinationIP: row.destinationIP,
+                                                rule: row.rule, rulePayload: row.rulePayload,
+                                                chains: row.chains)
+        return Text(lines.joined(separator: "\n"))
+            .font(.callout)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
     }
 
     @ViewBuilder private var toolbar: some View {
@@ -91,7 +108,7 @@ struct ConnectionsRootView: View {
 
     private var footer: some View {
         HStack(spacing: 24) {
-            Label("\(SpeedUtils.getSpeedString(for: store.uploadTotal))", systemImage: "arrow.up.circle")
+            Label("\(SpeedUtils.getNetString(for: store.uploadTotal))", systemImage: "arrow.up.circle")
                 .foregroundStyle(.green)
                 .help(NSLocalizedString("Total uploaded", comment: ""))
             Label("\(SpeedUtils.getNetString(for: store.downloadTotal))", systemImage: "arrow.down.circle")

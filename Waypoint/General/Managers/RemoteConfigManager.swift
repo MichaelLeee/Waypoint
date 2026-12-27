@@ -94,6 +94,7 @@ final class RemoteConfigManager {
                 let error = await RemoteConfigManager.updateConfig(config: config)
                 defer { group.leave() }
                 config.updating = false
+                config.lastError = error
                 if error == nil {
                     config.updateTime = Date()
                 }
@@ -209,6 +210,7 @@ final class RemoteConfigManager {
     }
 
     nonisolated private static func performSave(savePath: String, newConfig: String, complete: @escaping @Sendable (String?) -> Void) {
+        keepPrevious(of: savePath, replacedBy: newConfig)
         do {
             // No pre-delete: `write(atomically:)` already replaces the file via a
             // temporary file and a rename, and removing the old config first
@@ -219,6 +221,20 @@ final class RemoteConfigManager {
         } catch let err {
             complete(err.localizedDescription)
         }
+    }
+
+    nonisolated static func backupPath(for name: String) -> String {
+        kConfigFolderPath + "backups/" + Paths.configFileName(for: name)
+    }
+
+    /// A config can pass validation and still be wrong, so keep the one it
+    /// replaces. Best effort: it never blocks the update.
+    nonisolated private static func keepPrevious(of savePath: String, replacedBy newConfig: String) {
+        guard let old = try? String(contentsOfFile: savePath, encoding: .utf8), old != newConfig else { return }
+        let backup = kConfigFolderPath + "backups/" + URL(fileURLWithPath: savePath).lastPathComponent
+        try? FileManager.default.createDirectory(atPath: kConfigFolderPath + "backups",
+                                                 withIntermediateDirectories: true)
+        try? old.write(toFile: backup, atomically: true, encoding: .utf8)
     }
 
     nonisolated static func verifyConfig(string: String) -> ErrorString? {

@@ -59,6 +59,10 @@ extension AppDelegate {
         showStatusPanel()
     }
 
+    @objc func actionEditOverride(_ sender: Any?) {
+        OverrideFile.openInEditor()
+    }
+
     @objc func actionCopyDiagnostics(_ sender: Any?) {
         copyDiagnostics()
     }

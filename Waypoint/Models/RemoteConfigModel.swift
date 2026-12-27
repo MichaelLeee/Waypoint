@@ -11,6 +11,8 @@ class RemoteConfigModel: Codable, @unchecked Sendable {
     var url: String
     var name: String
     var updateTime: Date?
+    /// Why the last update failed; nil after a success.
+    var lastError: String?
     var updating = false
     var isPlaceHolderName = false
 
@@ -21,17 +23,15 @@ class RemoteConfigModel: Codable, @unchecked Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case url, name, updateTime
+        case url, name, updateTime, lastError
     }
 
     func displayingTimeString() -> String {
         if updating { return NSLocalizedString("Updating", comment: "") }
         let dateFormater = DateFormatter()
         dateFormater.dateFormat = "MM-dd HH:mm"
-        if let date = updateTime {
-            return dateFormater.string(from: date)
-        }
-        return NSLocalizedString("Never", comment: "")
+        let time = updateTime.map(dateFormater.string(from:)) ?? NSLocalizedString("Never", comment: "")
+        return lastError == nil ? time : "\(time) ⚠︎ failed"
     }
 }
 

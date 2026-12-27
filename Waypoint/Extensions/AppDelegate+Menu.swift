@@ -213,6 +213,7 @@ extension AppDelegate {
 
         menu.addItem(item("Status", action: #selector(actionShowStatus(_:))))
         menu.addItem(item("Copy Diagnostics", action: #selector(actionCopyDiagnostics(_:))))
+        menu.addItem(item("Edit Override", action: #selector(actionEditOverride(_:))))
 
         menu.addItem(.separator())
 

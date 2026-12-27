@@ -118,6 +118,28 @@ final class RemoteConfigStore {
         requestUpdate(config: model)
     }
 
+    /// Puts back the file the last update replaced.
+    func restorePreviousSelected() {
+        guard let model = selectedModel else { return }
+        let backup = RemoteConfigManager.backupPath(for: model.name)
+        guard !ICloudManager.shared.useiCloud.value,
+              let previous = try? String(contentsOfFile: backup, encoding: .utf8) else {
+            alertMessage = "There is no earlier local copy of this config."
+            showAlert = true
+            return
+        }
+        do {
+            try previous.write(toFile: Paths.localConfigPath(for: model.name), atomically: true, encoding: .utf8)
+        } catch {
+            alertMessage = error.localizedDescription
+            showAlert = true
+            return
+        }
+        if model.name == ConfigManager.selectConfigName {
+            AppDelegate.shared.updateConfig()
+        }
+    }
+
     func deleteSelected() {
         guard let index = RemoteConfigManager.shared.configs.firstIndex(where: {
             ObjectIdentifier($0) == selectionID
@@ -135,6 +157,8 @@ final class RemoteConfigStore {
             let errorString = await RemoteConfigManager.updateConfig(config: config)
             guard let self else { return }
             config.updating = false
+            config.lastError = errorString
+            RemoteConfigManager.shared.saveConfigs()
             if let errorString {
                 self.alertMessage = errorString
                 self.showAlert = true
@@ -214,6 +238,17 @@ struct RemoteConfigRootView: View {
 
             HStack {
                 Spacer()
+                if let error = store.selectedModel?.lastError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                        .help(error)
+                }
+                Button("Restore Previous") {
+                    store.restorePreviousSelected()
+                }
+                .disabled(store.selectedModel == nil || store.selectedModel?.updating == true)
                 Button(NSLocalizedString("Add", comment: "")) {
                     store.showAdd()
                 }
