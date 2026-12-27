@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import WaypointCore
 
 /// The user's override file: create it, open it, and reload when it changes.
 @MainActor
@@ -29,6 +30,24 @@ enum OverrideFile {
     """
 
     private static var watcher: Task<Void, Never>?
+
+    /// Writes a rule for `host`. The watcher then reloads the config.
+    static func route(host: String, to target: String) {
+        let url = URL(fileURLWithPath: path)
+        do {
+            var text = starter
+            if FileManager.default.fileExists(atPath: path) {
+                // Never replace a file that exists but cannot be read.
+                text = try String(contentsOf: url, encoding: .utf8)
+            }
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try SiteRule.adding(host: host, target: target, to: text)
+                .write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            Logger.log("could not save the rule: \(error.localizedDescription)", level: .error)
+        }
+    }
 
     static func openInEditor() {
         let url = URL(fileURLWithPath: path)

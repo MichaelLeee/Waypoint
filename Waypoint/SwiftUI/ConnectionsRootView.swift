@@ -4,11 +4,13 @@
 //
 
 import WaypointCore
+import WaypointNetworking
 import SwiftUI
 
 struct ConnectionsRootView: View {
     @State private var store = ConnectionsStore()
     @State private var selection = Set<String>()
+    @State private var groupNames: [String] = []
 
     var body: some View {
         @Bindable var store = store
@@ -47,6 +49,7 @@ struct ConnectionsRootView: View {
             }
             .contextMenu(forSelectionType: String.self) { ids in
                 if let id = ids.first {
+                    routeMenu(for: id)
                     Button(String(format: NSLocalizedString("Close %@", comment: ""), id)) {
                         Task { await store.close(id) }
                     }
@@ -67,6 +70,23 @@ struct ConnectionsRootView: View {
             footer
         }
         .frame(minWidth: 720, minHeight: 480)
+        .task {
+            let data = await ApiClient.shared.requestProxyGroupList()
+            groupNames = (data?.proxies ?? [])
+                .filter { WaypointProxyType.isProxyGroup($0) && $0.name != "GLOBAL" }
+                .map(\.name)
+        }
+    }
+
+    @ViewBuilder private func routeMenu(for id: String) -> some View {
+        if let host = store.filteredRows.first(where: { $0.id == id })?.host, SiteRule.canRoute(host) {
+            Menu("Always Route \(host)") {
+                ForEach(["DIRECT", "REJECT"] + groupNames, id: \.self) { target in
+                    Button(target) { OverrideFile.route(host: host, to: target) }
+                }
+            }
+            Divider()
+        }
     }
 
     private func explanation(for row: ConnectionRow) -> some View {
