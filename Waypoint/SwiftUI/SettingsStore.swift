@@ -14,7 +14,10 @@ import Foundation
 final class SettingsStore {
     // General
     var launchAtLogin = LaunchAtLogin.shared.isEnabled {
-        didSet { LaunchAtLogin.shared.isEnabled = launchAtLogin }
+        didSet {
+            guard launchAtLogin != LaunchAtLogin.shared.isEnabled else { return }
+            LaunchAtLogin.shared.isEnabled = launchAtLogin
+        }
     }
     var useICloud = ICloudManager.shared.userEnableiCloud {
         didSet { ICloudManager.shared.userEnableiCloud = useICloud }
@@ -34,6 +37,15 @@ final class SettingsStore {
     }
     var ssidSuspendListText = Settings.disableSSIDList.joined(separator: ",") {
         didSet { Settings.disableSSIDList = CommaSeparatedList.parse(ssidSuspendListText) }
+    }
+
+    /// Re-reads the values that the menu can change while this window is open.
+    /// Each `didSet` ignores a value equal to the saved one, so this only
+    /// updates what is shown.
+    func refreshExternalChanges() {
+        if tunEnabled != Settings.tunEnabled { tunEnabled = Settings.tunEnabled }
+        let launches = LaunchAtLogin.shared.isEnabled
+        if launchAtLogin != launches { launchAtLogin = launches }
     }
 
     // Network & API

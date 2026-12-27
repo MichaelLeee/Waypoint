@@ -5,6 +5,7 @@
 
 import AppKit
 import KeyboardShortcuts
+import Combine
 import SwiftUI
 
 private enum SettingsPane: String, CaseIterable, Identifiable {
@@ -56,6 +57,12 @@ struct SettingsRootView: View {
         HStack(spacing: 0) {
             sidebar
                 .frame(width: 180)
+                // Keep the switches in step with changes made from the menu.
+                .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+                    .receive(on: DispatchQueue.main)) { _ in store.refreshExternalChanges() }
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                    store.refreshExternalChanges()
+                }
             Divider()
             Group {
                 switch pane {
