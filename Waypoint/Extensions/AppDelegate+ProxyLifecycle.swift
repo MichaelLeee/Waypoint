@@ -215,10 +215,14 @@ extension AppDelegate {
         guard CoreProcessManager.runsAsRoot,
               let helper = PrivilegedHelperManager.shared.helper() else { return }
         // Never point DNS at a port nothing answers on.
-        let listening = CoreProcessManager.isListening(port: 53)
+        var listening = CoreProcessManager.isListening(port: 53)
+        if enabled, !listening {
+            listening = await reopenDNSListener()
+        }
         if enabled, !listening {
             WaypointNotifier.postConfigErrorNotice(
-                msg: "Enhanced Mode needs `dns.listen: 0.0.0.0:53` in your config. System DNS was not changed.")
+                msg: "Nothing is listening on DNS port 53, so system DNS was not changed. "
+                    + "Check `dns.listen: 127.0.0.1:53` and the core log.")
         }
         let apply = enabled && listening
         helper.setTunDNS(apply) { error in
@@ -228,6 +232,35 @@ extension AppDelegate {
                 Task { @MainActor in await AppDelegate.shared.warnIfDNSOverridden() }
             }
         }
+    }
+
+    /// mihomo never retries a DNS listener that failed to bind, and a plain
+    /// reload keeps it dead. It does reopen after the address is cleared and
+    /// set again, so reload twice. Only call from inside `proxyOperations`.
+    private func reopenDNSListener() async -> Bool {
+        let name = ConfigManager.selectConfigName
+        let path: String = await withCheckedContinuation { continuation in
+            ConfigManager.getEffectiveConfigPath(configName: name) {
+                continuation.resume(returning: $0)
+            }
+        }
+        guard let config = try? String(contentsOfFile: path, encoding: .utf8),
+              let cleared = DNSOverrideCheck.clearingListener(in: config) else { return false }
+        let temporary = kConfigFolderPath + ".waypoint/dns-reopen.yaml"
+        defer { try? FileManager.default.removeItem(atPath: temporary) }
+        do {
+            try cleared.write(toFile: temporary, atomically: true, encoding: .utf8)
+            try await ApiClient.shared.requestConfigUpdate(configPath: temporary)
+            try await ApiClient.shared.requestConfigUpdate(configPath: path)
+        } catch {
+            Logger.log("failed to reopen DNS listener: \(error.localizedDescription)", level: .error)
+            return false
+        }
+        // A reload resets runtime settings and reopens the proxy ports.
+        await ApiClient.shared.reapplyRuntimeSettings()
+        await ensureProxyPort()
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        return CoreProcessManager.isListening(port: 53)
     }
 
     /// A DNS profile or filter can answer instead of the core without any

@@ -23,6 +23,13 @@ struct DiagnosticsReportTests {
         #expect(DiagnosticsReport.redact(line) == line)
     }
 
+    @Test("Only a port 53 listener is blanked")
+    func clearingListener() {
+        #expect(DNSOverrideCheck.clearingListener(in: "dns:\n  listen: 127.0.0.1:53\n  ipv6: false")
+            == "dns:\n  listen: \"\"\n  ipv6: false")
+        #expect(DNSOverrideCheck.clearingListener(in: "dns:\n  listen: 127.0.0.1:5353") == nil)
+    }
+
     @Test("Browsing lines are left out")
     func onlyProblems() {
         let log = "level=info msg=visited\nlevel=error msg=broken"

@@ -15,6 +15,13 @@ enum DNSOverrideCheck {
         return range?.contains("198.18.") ?? true
     }
 
+    /// The config with its port 53 DNS listener blanked, or nil if it has none.
+    static func clearingListener(in config: String) -> String? {
+        let pattern = #"(?m)^([ \t]+listen:)[ \t]*["']?[^\s"']*:53["']?[ \t]*$"#
+        guard config.range(of: pattern, options: .regularExpression) != nil else { return nil }
+        return config.replacingOccurrences(of: pattern, with: #"$1 """#, options: .regularExpression)
+    }
+
     /// An empty answer is a failed lookup, not proof of an override.
     static func isOverridden(_ addresses: [String]) -> Bool {
         !addresses.isEmpty && !addresses.contains { $0.hasPrefix("198.18.") || $0.hasPrefix("198.19.") }
