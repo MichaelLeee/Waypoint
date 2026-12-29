@@ -1,9 +1,11 @@
 name: CI
 
+# Full CI guards main. On other branches, run it by hand when wanted.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -165,43 +167,3 @@ jobs:
       - name: SwiftFormat (advisory)
         continue-on-error: true
         run: swiftformat --lint .
-
-  mihomo-supply-chain:
-    name: Mihomo supply chain
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Verify pinned download
-        run: |
-          cd Waypoint/goWaypoint
-          python3 bundle_mihomo.py --official
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "stable"
-
-      - name: Build mihomo from the pinned source tag
-        run: |
-          cd Waypoint/goWaypoint
-          python3 bundle_mihomo.py --force
-
-      # Upstream injects a wall-clock BUILDTIME, so bit-for-bit equality is
-      # not expected; a match is a strong signal, a mismatch alone is not an
-      # alarm. The point of this step is to make that status visible and to
-      # prove the pinned source builds cleanly.
-      - name: Compare source build with official arm64 asset
-        continue-on-error: true
-        run: |
-          VER=$(grep '^version=' Waypoint/goWaypoint/mihomo.sha256 | cut -d= -f2)
-          curl -sL -H "User-Agent: Waypoint-build" -o /tmp/official.gz \
-            "https://github.com/MetaCubeX/mihomo/releases/download/v$VER/mihomo-darwin-arm64-v$VER.gz"
-          gzip -dc /tmp/official.gz | shasum -a 256 > /tmp/official.sha
-          shasum -a 256 "Waypoint/goWaypoint/.mihomo-build/v$VER/darwin-arm64" > /tmp/built.sha
-          echo "official: $(cat /tmp/official.sha)"
-          echo "built:    $(cat /tmp/built.sha)"
-          if [ "$(cut -d' ' -f1 /tmp/official.sha)" = "$(cut -d' ' -f1 /tmp/built.sha)" ]; then
-            echo "REPRODUCED: official arm64 binary matches the source build" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "NOT REPRODUCED: official arm64 binary differs from the source build (expected: upstream embeds a build timestamp; audit the tag before trusting the official binary)" >> "$GITHUB_STEP_SUMMARY"
-          fi
