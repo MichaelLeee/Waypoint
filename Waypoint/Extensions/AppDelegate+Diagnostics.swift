@@ -11,12 +11,20 @@ extension AppDelegate {
             .showWindow(nil)
     }
 
+    /// The app's flag alone can be stale: a root core that is killed does not
+    /// always report back. So ask the controller port too.
+    var coreIsAnswering: Bool {
+        guard ConfigManager.shared.isRunning,
+              let port = UInt16(ConfigManager.shared.apiPort) else { return false }
+        return CoreProcessManager.isListening(port: port)
+    }
+
     /// What the app and the system believe right now.
     func diagnosticsState() async -> DiagnosticsReport.State {
         let port = ConfigManager.shared.currentConfig?.usedHttpPort ?? 0
         var state = DiagnosticsReport.State(
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?",
-            coreRunning: ConfigManager.shared.isRunning,
+            coreRunning: coreIsAnswering,
             coreRunsAsRoot: CoreProcessManager.runsAsRoot,
             enhancedMode: Settings.tunEnabled,
             systemProxy: ConfigManager.shared.proxyPortAutoSet,

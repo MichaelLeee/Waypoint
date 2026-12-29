@@ -66,7 +66,7 @@ final class HealthMonitor {
         await app.proxyOperations.add {
             switch action {
             case .restartCore:
-                guard !ConfigManager.shared.isRunning else { return }
+                guard !app.coreIsAnswering else { return }
                 // Restarting cannot fix a broken config: say so instead.
                 let name = ConfigManager.selectConfigName
                 if let invalid = await app.validateConfig(named: name) {
