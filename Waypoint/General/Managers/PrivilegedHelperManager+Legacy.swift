@@ -58,17 +58,19 @@ extension PrivilegedHelperManager {
         do {
             try script.write(to: tmpPath, atomically: true, encoding: .utf8)
             let appleScriptStr = "do shell script \"bash \(tmpPath.path) \" with administrator privileges"
-            let appleScript = NSAppleScript(source: appleScriptStr)
-            var dict: NSDictionary?
-            if appleScript?.executeAndReturnError(&dict) == nil {
-                // The dictionary holds the only actionable part — the AppKit
-                // error number and message, e.g. -128 "User canceled." — and a
-                // bare "failed" line left this path undiagnosable. Logged
-                // verbatim so it depends on no AppKit key constant.
-                Logger.log("legacy install apple script failed: \(String(describing: dict))",
-                           level: .error)
-            } else {
-                Logger.log("apple script result: \(String(describing: dict))")
+            // In its own process: NSAppleScript reads this app's scripting
+            // dictionary, which fails once the bundle is rebuilt underneath it.
+            let osascript = Process()
+            osascript.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            osascript.arguments = ["-e", appleScriptStr]
+            let errors = Pipe()
+            osascript.standardError = errors
+            try osascript.run()
+            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            osascript.waitUntilExit()
+            if osascript.terminationStatus != 0 {
+                // Carries the reason, such as -128 "User canceled."
+                Logger.log("legacy install script failed: \(message)", level: .error)
             }
         } catch let err {
             Logger.log("legacyInstallHelper create script fail: \(err)")

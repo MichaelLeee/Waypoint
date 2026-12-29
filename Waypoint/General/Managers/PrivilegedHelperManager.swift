@@ -106,6 +106,10 @@ class PrivilegedHelperManager: @unchecked Sendable {
                 try service.register()
             } catch {
                 Logger.log("daemon register failed after unregister: \(error)", level: .error)
+                // Switched off under Login Items: only the user can allow it.
+                if service.status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
                 return .registerError(error.localizedDescription)
             }
         }

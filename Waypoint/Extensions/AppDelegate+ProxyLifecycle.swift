@@ -301,7 +301,7 @@ extension AppDelegate {
     }
 
     /// Runs `mihomo -t` on what the core would actually load.
-    private func validateConfig(named name: String) async -> ErrorString? {
+    func validateConfig(named name: String) async -> ErrorString? {
         let path: String = await withCheckedContinuation { continuation in
             ConfigManager.getEffectiveConfigPath(configName: name) {
                 continuation.resume(returning: $0)
