@@ -6,6 +6,7 @@
 //
 
 import Cocoa
+import WaypointCore
 import WaypointNetworking
 
 extension AppDelegate {
@@ -301,6 +302,16 @@ extension AppDelegate {
     }
 
     /// Runs `mihomo -t` on what the core would actually load.
+    private func missingParts(ofConfig name: String) async -> [String] {
+        let path: String = await withCheckedContinuation { continuation in
+            ConfigManager.getConfigPath(configName: name) {
+                continuation.resume(returning: $0)
+            }
+        }
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
+        return ConfigCompleteness.missing(in: text)
+    }
+
     func validateConfig(named name: String) async -> ErrorString? {
         let path: String = await withCheckedContinuation { continuation in
             ConfigManager.getEffectiveConfigPath(configName: name) {
@@ -325,6 +336,18 @@ extension AppDelegate {
 
         proxyOperations.add { [weak self] in
             guard let self else { return }
+            // The built-in starter config is minimal on purpose.
+            if config != "config" {
+                let missing = await self.missingParts(ofConfig: config)
+                if !missing.isEmpty {
+                    let reason = "Not loaded. The file has no \(missing.joined(separator: " and no ")). "
+                        + "It may be cut off or have a misspelled section. The previous config stays in use."
+                    Logger.log(reason, level: .error)
+                    UpdateConfigAction.showError(text: reason, configName: config)
+                    completeHandler?(reason)
+                    return
+                }
+            }
             // Reject a bad file before it can touch the running core.
             if let invalid = await self.validateConfig(named: config) {
                 Logger.log(invalid, level: .error)
