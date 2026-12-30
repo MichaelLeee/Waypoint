@@ -34,6 +34,8 @@ extension AppDelegate {
             dnsPortAnswers: CoreProcessManager.isListening(port: 53),
             lookup: [],
             lastStartError: lastCoreStartError?.localizedDescription)
+        state.systemProxyCleared = state.systemProxy && !ConfigManager.shared.proxyShouldPaused
+            && !SSIDSuspendTool.shared.shouldSuspend() && SystemProxyCheck.currentlyOff()
         state.lookup = await Task.detached { DNSOverrideCheck.resolveIPv4("www.gstatic.com") }.value
         return state
     }

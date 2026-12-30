@@ -19,6 +19,8 @@ enum DiagnosticsReport {
         var dnsPortAnswers: Bool
         var lookup: [String]
         var lastStartError: String?
+        /// The switch is on, yet macOS has no proxy.
+        var systemProxyCleared = false
     }
 
     static func render(_ state: State, appLog: String, coreLog: String) -> String {

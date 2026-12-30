@@ -59,6 +59,9 @@ enum StatusSummary {
         guard state.systemProxy else {
             return Row(title: "System proxy", value: "Off", level: .inactive)
         }
+        if state.systemProxyCleared {
+            return Row(title: "System proxy", value: "On, but macOS is not using it", level: .problem)
+        }
         return state.proxyPortAnswers
             ? Row(title: "System proxy", value: "On, port \(state.proxyPort)", level: .good)
             : Row(title: "System proxy", value: "On, but the port is not answering", level: .problem)

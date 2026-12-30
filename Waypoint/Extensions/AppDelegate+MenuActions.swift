@@ -117,6 +117,7 @@ extension AppDelegate {
             let config = ConfigManager.shared.currentConfig
             if (config?.usedHttpPort ?? 0) > 0, (config?.usedSocksPort ?? 0) > 0 {
                 systemProxy.enableProxy()
+                confirmSystemProxyApplied()
             } else {
                 Logger.log("set system proxy: core reports no usable proxy port", level: .error)
                 WaypointNotifier.post(
@@ -323,5 +324,25 @@ extension AppDelegate {
         let config = ConfigManager.shared
         let proxying = config.proxyPortAutoSet && !config.isProxySetByOther && !config.proxyShouldPaused
         statusItemView.updateViewStatus(enableProxy: proxying || Settings.tunEnabled)
+    }
+}
+
+extension AppDelegate {
+    /// A helper that is switched off fails without a word, which would leave
+    /// the switch showing "on". So look at what macOS actually has.
+    func confirmSystemProxyApplied() {
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            let config = ConfigManager.shared
+            guard config.proxyPortAutoSet, !config.proxyShouldPaused,
+                  !SSIDSuspendTool.shared.shouldSuspend(),
+                  SystemProxyCheck.currentlyOff() else { return }
+            config.proxyPortAutoSet = false
+            refreshStatusIcon()
+            WaypointNotifier.post(title: "System proxy was not set",
+                                  info: "macOS did not accept it. Check that Waypoint is allowed under "
+                                      + "System Settings, General, Login Items & Extensions.",
+                                  notiOnly: false)
+        }
     }
 }
