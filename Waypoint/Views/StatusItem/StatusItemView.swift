@@ -34,7 +34,7 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
             .font: displayFont,
             .foregroundColor: NSColor.black,
         ]
-        return ["↑000KB/s", "↓000KB/s", "↑000MB/s", "↓000MB/s"]
+        return ["000KB/s↑", "000KB/s↓", "000MB/s↑", "000MB/s↓"]
             .map { ceil(($0 as NSString).size(withAttributes: attributes).width) }
             .max() ?? 0
     }()
@@ -106,8 +106,8 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
             }
             return
         }
-        let upText = "↑\(MenuBarRate.text(bytesPerSecond: up))"
-        let downText = "↓\(MenuBarRate.text(bytesPerSecond: down))"
+        let upText = "\(MenuBarRate.text(bytesPerSecond: up))↑"
+        let downText = "\(MenuBarRate.text(bytesPerSecond: down))↓"
         guard upText != lastUpText || downText != lastDownText else { return }
         lastUpText = upText
         lastDownText = downText
