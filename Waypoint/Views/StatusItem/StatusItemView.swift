@@ -34,7 +34,7 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
             .font: displayFont,
             .foregroundColor: NSColor.black,
         ]
-        return ["000KB/s", "000MB/s", "0.0MB/s"]
+        return ["↑000KB/s", "↓000KB/s", "↑000MB/s", "↓000MB/s"]
             .map { ceil(($0 as NSString).size(withAttributes: attributes).width) }
             .max() ?? 0
     }()

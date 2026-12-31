@@ -5,11 +5,15 @@
 
 /// The speed shown in the menu bar: steady enough to read, and cheap to draw.
 public enum MenuBarRate {
-    /// Three digits in KB/s ("007KB/s"), then MB/s. From 100 KB/s it moves in
-    /// steps of 10, so small jitter does not change the text.
+    /// A figure space is as wide as a digit, so the unit never moves.
+    private static let blank: Character = "\u{2007}"
+
+    /// Room for three digits in KB/s, then MB/s; blank when nothing moves.
+    /// From 100 KB/s it steps by 10, so small jitter does not change the text.
     public static func text(bytesPerSecond: Int) -> String {
         var kilobytes = (max(bytesPerSecond, 0) + 512) / 1024
         if kilobytes >= 100 { kilobytes = (kilobytes + 5) / 10 * 10 }
+        if kilobytes == 0 { return String(repeating: blank, count: 3) + "KB/s" }
         if kilobytes < 1000 { return pad(kilobytes) + "KB/s" }
 
         let tenths = (kilobytes * 10 + 512) / 1024
@@ -18,7 +22,7 @@ public enum MenuBarRate {
     }
 
     private static func pad(_ value: Int) -> String {
-        String(repeating: "0", count: max(0, 3 - String(value).count)) + String(value)
+        String(repeating: blank, count: max(0, 3 - String(value).count)) + String(value)
     }
 
     /// Averages one-per-second samples, so the display changes half as often.
