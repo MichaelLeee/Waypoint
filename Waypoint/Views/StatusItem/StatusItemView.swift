@@ -34,7 +34,7 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
             .font: displayFont,
             .foregroundColor: NSColor.black,
         ]
-        return ["1023.9GB/s", "99.99MB/s", "1023KB/s"]
+        return ["000KB/s", "000MB/s", "0.0MB/s"]
             .map { ceil(($0 as NSString).size(withAttributes: attributes).width) }
             .max() ?? 0
     }()
@@ -48,6 +48,7 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
     private var lastDownText: String?
     private var up = 0
     private var down = 0
+    private var averager = MenuBarRate.Averager()
 
     init(statusItem: NSStatusItem) {
         self.statusItem = statusItem
@@ -76,9 +77,11 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
 
     func updateSpeedLabel(up: Int, down: Int) {
         guard showsSpeed else { return }
-        if up != self.up || down != self.down {
-            self.up = up
-            self.down = down
+        guard let average = averager.add(up: up, down: down) else { return }
+        if average.up != self.up || average.down != self.down {
+            self.up = average.up
+            self.down = average.down
+            // Draws only if the rounded text differs.
             refreshDisplay()
         }
     }
@@ -88,6 +91,7 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
         showsSpeed = show
         up = 0
         down = 0
+        averager = MenuBarRate.Averager()
         refreshDisplay()
     }
 
@@ -102,8 +106,8 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
             }
             return
         }
-        let upText = "↑\(SpeedUtils.getSpeedString(for: up))"
-        let downText = "↓\(SpeedUtils.getSpeedString(for: down))"
+        let upText = "↑\(MenuBarRate.text(bytesPerSecond: up))"
+        let downText = "↓\(MenuBarRate.text(bytesPerSecond: down))"
         guard upText != lastUpText || downText != lastDownText else { return }
         lastUpText = upText
         lastDownText = downText
