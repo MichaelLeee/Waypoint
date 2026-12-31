@@ -156,8 +156,9 @@ final class StatusItemView: NSObject, StatusItemViewProtocol {
         let textBlockHeight = lineHeight * CGFloat(lines.count)
         let top = (height + textBlockHeight) / 2 - font.ascender
         for (index, line) in attributed.enumerated() {
+            // Right-aligned, so the two arrows stay in one column.
             line.draw(at: NSPoint(
-                x: iconLength + iconTextGap,
+                x: width - ceil(line.size().width),
                 y: top - lineHeight * CGFloat(index)))
         }
         let iconRect = NSRect(
