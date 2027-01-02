@@ -10,7 +10,6 @@ struct AboutView: View {
     private let version = AppVersionUtil.currentVersion
     private let build = AppVersionUtil.currentBuild
     private let isBeta = AppVersionUtil.isBeta
-    private let coreVersion = Bundle.main.infoDictionary?["coreVersion"] as? String ?? "unknown"
     private let commit = Bundle.main.infoDictionary?["gitCommit"] as? String ?? "unknown"
     private let branch = Bundle.main.infoDictionary?["gitBranch"] as? String ?? "unknown"
     private let buildTime = Bundle.main.infoDictionary?["buildTime"] as? String ?? "unknown"
@@ -24,16 +23,11 @@ struct AboutView: View {
                 .font(.title2.bold())
             Text("Version: \(version) (\(build))\(isBeta ? " Beta" : "")")
                 .font(.body)
-            Text(coreVersion)
-                .font(.body)
-                .foregroundStyle(.secondary)
             Text("\(commit)-\(branch) \(buildTime)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Divider()
             HStack(spacing: 28) {
-                Link("mihomo",
-                     destination: URL(string: "https://github.com/MetaCubeX/mihomo")!)
                 Link("Waypoint",
                      destination: URL(string: "https://github.com/MichaelLeee/Waypoint")!)
             }
