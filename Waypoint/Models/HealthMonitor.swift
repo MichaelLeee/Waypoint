@@ -42,7 +42,7 @@ final class HealthMonitor {
     }
 
     private func check() async {
-        let rows = StatusSummary.rows(for: await AppDelegate.shared.diagnosticsState())
+        let rows = StatusSummary.rows(for: await ProxyController.shared.refresh())
         // A past start error is history, not a current fault.
         let problems = rows.filter { $0.level == .problem && $0.title != "Last start error" }
         let report = tracker.record(Dictionary(problems.map { ($0.title, $0.value) },

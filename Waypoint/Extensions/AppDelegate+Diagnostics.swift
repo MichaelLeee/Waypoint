@@ -49,7 +49,7 @@ extension AppDelegate {
         let appLog = Logger.shared.logFilePath()
 
         Task {
-            let state = await diagnosticsState()
+            let state = await ProxyController.shared.refresh()
             let report = await Task.detached {
                 let app = (try? String(contentsOfFile: appLog, encoding: .utf8)) ?? ""
                 let core = (try? String(contentsOf: coreLog, encoding: .utf8)) ?? ""

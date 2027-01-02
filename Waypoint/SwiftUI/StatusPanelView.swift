@@ -80,7 +80,7 @@ struct StatusPanelView: View {
         // Cancelled when the view goes away.
         .task {
             while !Task.isCancelled {
-                rows = StatusSummary.rows(for: await AppDelegate.shared.diagnosticsState())
+                rows = StatusSummary.rows(for: await ProxyController.shared.refresh())
                 await GroupMonitor.shared.refresh()
                 groups = GroupMonitor.shared.groups
                 switches = GroupMonitor.shared.log.switches.map {
