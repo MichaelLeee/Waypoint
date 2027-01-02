@@ -40,9 +40,7 @@ extension AppDelegate {
     }
 
     func startProxy() {
-        proxyOperations.add { [weak self] in
-            _ = await self?.performStart()
-        }
+        ProxyController.shared.start()
     }
 
     /// Starts the core if it is not running. Only call from inside a
@@ -330,79 +328,76 @@ extension AppDelegate {
     }
 
     func updateConfig(configName: String? = nil, showNotification: Bool = true, completeHandler: ((ErrorString?) -> Void)? = nil) {
+        ProxyNameMeasurer.cleanCache()
+        ProxyController.shared.reload(configName: configName,
+                                      showNotification: showNotification,
+                                      completion: completeHandler)
+    }
+
+    /// Only the controller calls this, in turn.
+    func performReload(configName: String?, showNotification: Bool) async -> ErrorString? {
         let config = configName ?? ConfigManager.selectConfigName
 
-        ProxyNameMeasurer.cleanCache()
-
-        proxyOperations.add { [weak self] in
-            guard let self else { return }
-            // The built-in starter config is minimal on purpose.
-            if config != "config" {
-                let missing = await self.missingParts(ofConfig: config)
-                if !missing.isEmpty {
-                    let reason = "Not loaded. The file has no \(missing.joined(separator: " and no ")). "
-                        + "It may be cut off or have a misspelled section. The previous config stays in use."
-                    Logger.log(reason, level: .error)
-                    UpdateConfigAction.showError(text: reason, configName: config)
-                    completeHandler?(reason)
-                    return
-                }
-            }
-            // Reject a bad file before it can touch the running core.
-            if let invalid = await self.validateConfig(named: config) {
-                Logger.log(invalid, level: .error)
-                UpdateConfigAction.showError(text: invalid, configName: config)
-                completeHandler?(invalid)
-                return
-            }
-            guard await self.performStart() else {
-                // The start's own error is already posted; tell this caller too.
-                let err: ErrorString = lastCoreStartError?.localizedDescription
-                    ?? NSLocalizedString("Proxy core is not running. Check the log for details.", comment: "")
-                UpdateConfigAction.showError(text: err, configName: config)
-                completeHandler?(err)
-                return
-            }
-            var err: ErrorString?
-            do {
-                try await ApiClient.shared.requestConfigUpdate(configName: config)
-                ConfigManager.shared.isRunning = true
-                // A file reload resets every runtime PATCH; re-apply the
-                // app's runtime state on top of the file's values.
-                await ApiClient.shared.reapplyRuntimeSettings()
-            } catch {
-                err = error.localizedDescription
-            }
-
-            defer {
-                completeHandler?(err)
-            }
-
-            if let err {
-                UpdateConfigAction.showError(text: err, configName: config)
-            } else {
-                // A reload reopens the listeners, so check them again.
-                await self.ensureProxyPort()
-                self.syncConfig()
-                self.resetStreamApi()
-                self.runAfterConfigReload?()
-                self.runAfterConfigReload = nil
-                if showNotification {
-                    WaypointNotifier
-                        .post(title: NSLocalizedString("Reload Config Succeed", comment: ""),
-                              info: config,
-                              notiOnly: false)
-                }
-
-                if let newConfigName = configName {
-                    ConfigManager.selectConfigName = newConfigName
-                }
-                self.selectProxyGroupWithMemory()
-                await self.selectOutBoundModeWithMenory()
-                MenuItemFactory.recreateProxyMenuItems()
-                NotificationCenter.default.post(name: .reloadDashboard, object: nil)
+        // The built-in starter config is minimal on purpose.
+        if config != "config" {
+            let missing = await self.missingParts(ofConfig: config)
+            if !missing.isEmpty {
+                let reason = "Not loaded. The file has no \(missing.joined(separator: " and no ")). "
+                    + "It may be cut off or have a misspelled section. The previous config stays in use."
+                Logger.log(reason, level: .error)
+                UpdateConfigAction.showError(text: reason, configName: config)
+                return reason
             }
         }
+        // Reject a bad file before it can touch the running core.
+        if let invalid = await self.validateConfig(named: config) {
+            Logger.log(invalid, level: .error)
+            UpdateConfigAction.showError(text: invalid, configName: config)
+            return invalid
+        }
+        guard await self.performStart() else {
+            // The start's own error is already posted; tell this caller too.
+            let err: ErrorString = lastCoreStartError?.localizedDescription
+                ?? NSLocalizedString("Proxy core is not running. Check the log for details.", comment: "")
+            UpdateConfigAction.showError(text: err, configName: config)
+            return err
+        }
+        var err: ErrorString?
+        do {
+            try await ApiClient.shared.requestConfigUpdate(configName: config)
+            ConfigManager.shared.isRunning = true
+            // A file reload resets every runtime PATCH; re-apply the
+            // app's runtime state on top of the file's values.
+            await ApiClient.shared.reapplyRuntimeSettings()
+        } catch {
+            err = error.localizedDescription
+        }
+
+        if let err {
+            UpdateConfigAction.showError(text: err, configName: config)
+        } else {
+            // A reload reopens the listeners, so check them again.
+            await self.ensureProxyPort()
+            self.syncConfig()
+            self.resetStreamApi()
+            self.runAfterConfigReload?()
+            self.runAfterConfigReload = nil
+            if showNotification {
+                WaypointNotifier
+                    .post(title: NSLocalizedString("Reload Config Succeed", comment: ""),
+                          info: config,
+                          notiOnly: false)
+            }
+
+            if let newConfigName = configName {
+                ConfigManager.selectConfigName = newConfigName
+            }
+            self.selectProxyGroupWithMemory()
+            await self.selectOutBoundModeWithMenory()
+            MenuItemFactory.recreateProxyMenuItems()
+            NotificationCenter.default.post(name: .reloadDashboard, object: nil)
+        }
+        return err
     }
 
     @objc func resetProxySettingOnWakeupFromSleep() {

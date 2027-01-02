@@ -63,7 +63,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var lastCoreStartError: Error?
 
     // Start, reload and Enhanced Mode changes run through here, one at a time.
-    let proxyOperations = SerialOperations()
+    var proxyOperations: SerialOperations { ProxyController.shared.operations }
 
     // True while a TUN toggle is waiting for its restart to settle.
     var isTunToggleInFlight = false

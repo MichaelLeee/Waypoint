@@ -275,6 +275,13 @@ extension AppDelegate {
     }
 }
 
+extension AppDelegate: ProxyEngine {
+    func stopCore() {
+        core.stop()
+        ConfigManager.shared.isRunning = false
+    }
+}
+
 extension AppDelegate: EnhancedModeEnvironment {
     var canSwitchInPlace: Bool {
         ConfigManager.shared.isRunning && CoreProcessManager.runsAsRoot
@@ -295,9 +302,7 @@ extension AppDelegate: EnhancedModeEnvironment {
     }
 
     func restartCore() async -> Bool {
-        core.stop()
-        ConfigManager.shared.isRunning = false
-        return await performStart()
+        await ProxyController.shared.restartInTurn()
     }
 
     func reapplyKillSwitch() async {

@@ -30,8 +30,6 @@ extension AppDelegate: NetworkRestoreEnvironment {
 
     /// Queued, so it cannot overlap a start or reload that is still running.
     func restartCoreInTurn() async {
-        await proxyOperations.add { [weak self] in
-            _ = await self?.restartCore()
-        }.value
+        await ProxyController.shared.restart()
     }
 }
